@@ -46,6 +46,9 @@ pelo login). Todo botão da ficha (Ler dados agora, Aparelhos, Wi-Fi, Canal) ref
 
 ## Roteiro para o roteador real (W4-300F 1.33.19)
 
+0. **Antes de atualizar** (somente leitura, não muda nada na VPS): `bash vps/diagnostico-roteador.sh W4-300F --captura=600` como root.
+   Mostra as falhas guardadas, até onde a leitura chegou e, durante a escuta, **qual pedido do ACS veio logo antes de cada falha** do roteador.
+   A causa está confirmada se aparecer `falha em resposta a: GetParameterNames ParameterPath=""`.
 1. Atualizar o painel na VPS (ele regrava os scripts, troca a `inform` se ainda for a original e limpa as falhas antigas).
 2. Na tela técnica do GenieACS (túnel SSH para a 7570), abrir o roteador e conferir em **Faults** se havia
    `cwmp.9003` nos canais `dmk`/`inform` (confirma a causa) e se sumiram depois da atualização.
