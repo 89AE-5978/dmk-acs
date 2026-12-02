@@ -10,13 +10,51 @@ const FALHAS = {
   9000: 'este modelo não aceita esse comando',
   9001: 'pedido negado pelo roteador',
   9002: 'erro interno do roteador',
+  9003: 'o roteador não aceitou o pedido do ACS (Invalid arguments)',
+  9004: 'o roteador está sem recursos para atender agora',
   9005: 'este modelo não tem esse campo (precisa de perfil para o modelo)',
+  9006: 'tipo de valor recusado pelo roteador',
   9007: 'valor recusado pelo roteador',
   9008: 'campo somente leitura neste modelo',
 };
+// Falhas do próprio GenieACS (não é o roteador que recusou)
+const FALHAS_ACS = {
+  too_many_commits: 'o ACS não conseguiu concluir a leitura/gravação (repetiu demais)',
+  too_many_rpcs: 'o ACS não conseguiu concluir (pedidos demais na mesma conexão)',
+  timeout: 'o roteador parou de responder no meio do comando',
+};
+// Nome do campo para o operador (fim do caminho TR-069 -> português)
+const NOMES_CAMPOS = [
+  [/(KeyPassphrase|PreSharedKey)$/, 'senha do Wi-Fi'], [/\.SSID$/, 'nome do Wi-Fi'],
+  [/AutoChannelEnable$/, 'canal automático'], [/\.Channel$/, 'canal do Wi-Fi'],
+];
+/** Campos citados na falha do SetParameterValues (o roteador diz qual campo recusou e por quê). */
+function camposDaFalha(f) {
+  const lista = (f.detail && (f.detail.setParameterValuesFault || f.detail.SetParameterValuesFault)) || [];
+  return (Array.isArray(lista) ? lista : [lista]).filter((x) => x && (x.parameterName || x.ParameterName)).map((x) => {
+    const caminho = String(x.parameterName || x.ParameterName);
+    const n = Number(x.faultCode || x.FaultCode);
+    const nome = (NOMES_CAMPOS.find(([re]) => re.test(caminho)) || [null, caminho])[1];
+    return { nome, senha: nome === 'senha do Wi-Fi', motivo: FALHAS[n] || x.faultString || x.FaultString || String(n) };
+  });
+}
 function explicarFalha(f) {
-  const n = Number(String(f.code || '').replace(/^cwmp\./, ''));
+  const codigo = String(f.code || '');
+  const n = Number(codigo.replace(/^cwmp\./, ''));
+  const campos = camposDaFalha(f);
+  // Com o campo recusado, ele é a explicação (o 9003 do envelope só diz "argumentos inválidos")
+  if (campos.length) {
+    const dica = campos.some((c) => c.senha) ? ' Tente uma senha mais forte (letras maiúsculas, minúsculas e números).' : '';
+    return `${campos.map((c) => `${c.nome}: ${c.motivo}`).join('; ')} (código ${n || codigo}).${dica}`;
+  }
   return FALHAS[n] ? `${FALHAS[n]} (código ${n}).` : `${f.message || f.code}.`;
+}
+/** Falha do roteador (cwmp.*) ou do ACS (script, commits...): a frase para o operador muda. */
+function fraseDaFalha(f) {
+  const codigo = String(f.code || '');
+  if (/^cwmp\./.test(codigo)) return `O roteador recusou o comando: ${explicarFalha(f)}`;
+  const chave = Object.keys(FALHAS_ACS).find((k) => codigo.includes(k));
+  return `O ACS não conseguiu concluir o comando: ${chave ? `${FALHAS_ACS[chave]} (${f.message || codigo}).` : `${f.message || codigo}.`}`;
 }
 
 function criarNbi(base) {
@@ -83,7 +121,7 @@ function criarNbi(base) {
         if (falha) {
           await pedir('DELETE', `/tasks/${encodeURIComponent(idTarefa)}`);
           await pedir('DELETE', `/faults/${encodeURIComponent(falha._id)}`);
-          throw Object.assign(new Error(`O roteador recusou o comando: ${explicarFalha(falha)}`), { status: 422 });
+          throw Object.assign(new Error(fraseDaFalha(falha)), { status: 422 });
         }
       }
       return 'na-fila';
@@ -96,6 +134,24 @@ function criarNbi(base) {
       return Array.isArray(r.json) && r.json.length > 0;
     },
 
+    /** Texto atual de uma provision ('' se não existe). */
+    async lerProvision(nome) {
+      const q = encodeURIComponent(JSON.stringify({ _id: nome }));
+      const r = await exigirOk(await pedir('GET', `/provisions/?query=${q}`), `Consultar provision ${nome}`);
+      return Array.isArray(r.json) && r.json[0] ? String(r.json[0].script || '') : '';
+    },
+    /**
+     * Apaga as falhas guardadas nesses canais (ex.: "dmk"). Com falha guardada o GenieACS pula o
+     * canal por 5 min, 10 min, 20 min... Depois de gravar scripts novos, a próxima conexão de cada
+     * roteador já roda a versão nova. Volta quantas apagou.
+     */
+    async limparFalhas(canais) {
+      const q = encodeURIComponent(JSON.stringify({ channel: { $in: canais } }));
+      const r = await exigirOk(await pedir('GET', `/faults/?query=${q}&projection=_id`), 'Consultar falhas');
+      const lista = Array.isArray(r.json) ? r.json : [];
+      for (const f of lista) await pedir('DELETE', `/faults/${encodeURIComponent(f._id)}`);
+      return lista.length;
+    },
     async gravarProvision(nome, script) {
       await exigirOk(await pedir('PUT', `/provisions/${encodeURIComponent(nome)}`, script), `Gravar provision ${nome}`);
     },
@@ -111,4 +167,4 @@ function criarNbi(base) {
   };
 }
 
-module.exports = { criarNbi };
+module.exports = { criarNbi, explicarFalha, fraseDaFalha };

@@ -1,0 +1,10 @@
+{
+  "name": "dmk-acs-laboratorio",
+  "private": true,
+  "description": "Laboratório local do DMK ACS: GenieACS 1.2 + MongoDB de teste + roteadores TR-069 simulados (dados fictícios)",
+  "scripts": { "start": "node iniciar.js" },
+  "dependencies": {
+    "genieacs": "1.2.16",
+    "mongodb-memory-server-core": "^11.0.0"
+  }
+}

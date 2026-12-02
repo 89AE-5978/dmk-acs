@@ -9,11 +9,21 @@ const { VIRTUAIS } = require('../servidor/lib/scripts-genieacs');
 
 function roteador(params) {
   const gravados = {};
+  // Caminho da outra árvore (Device.* num TR-098 ou o contrário) faz o GenieACS perguntar a raiz
+  // (GetParameterNames vazio), que o Intelbras W4-300F recusa com 9003: o teste anota e reprova.
+  // O SoftwareVersion de cada modelo vem no Inform: o GenieACS já sabe que ele existe.
+  const raizes = new Set(Object.keys(params).map((k) => k.split('.')[0]));
+  const outraArvore = [];
   const casa = (padrao, caminho) => {
     const a = padrao.split('.'), b = caminho.split('.');
     return a.length === b.length && a.every((x, i) => x === '*' || x === b[i]);
   };
   function declare(padrao, _atrib, valores) {
+    if (!raizes.has(padrao.split('.')[0])) {
+      // Exceção: o teste da raiz pelo SoftwareVersion do TR-098 ({path: 1}). Num TR-181 o GenieACS
+      // pergunta a raiz uma vez (ele já faz isso no 1º contato de todo TR-181) e guarda a resposta.
+      if (padrao !== 'InternetGatewayDevice.DeviceInfo.SoftwareVersion') outraArvore.push(padrao);
+    }
     const achados = Object.keys(params).filter((k) => casa(padrao, k));
     if (valores && 'value' in valores) for (const k of achados) { params[k] = valores.value; gravados[k] = valores.value; }
     const lista = achados.map((k) => ({ path: k, value: [params[k], typeof params[k] === 'number' ? 'xsd:unsignedInt' : 'xsd:string'] }));
@@ -25,12 +35,13 @@ function roteador(params) {
     const args = novo === undefined ? [{ value: 1 }] : [{ value: 1 }, { value: [novo, 'xsd:string'] }];
     return new Function('declare', 'args', 'Date', VIRTUAIS[nome])(declare, args, DateFalso).value[0];
   };
-  return { rodar, gravados, params };
+  return { rodar, gravados, params, outraArvore };
 }
 
 // ---------------------------------------------------------------- TR-098 (ex.: Huawei, ZTE, TP-Link)
 const W = 'InternetGatewayDevice.LANDevice.1.WLANConfiguration';
 const r98 = roteador({
+  'InternetGatewayDevice.DeviceInfo.SoftwareVersion': 'V5R020',
   'InternetGatewayDevice.WANDevice.1.WANConnectionDevice.1.WANIPConnection.1.ExternalIPAddress': '0.0.0.0',
   'InternetGatewayDevice.WANDevice.1.WANConnectionDevice.2.WANPPPConnection.1.ExternalIPAddress': '177.10.20.30',
   [`${W}.1.Channel`]: 6, [`${W}.1.AutoChannelEnable`]: true, [`${W}.1.PossibleChannels`]: '1-13', [`${W}.1.Standard`]: 'b,g,n',
@@ -60,10 +71,12 @@ assert.equal(r98.gravados[`${W}.2.Channel`], undefined, 'rede de visitante não 
 assert.equal(r98.rodar('dmk_canal_5', 'auto'), 'auto');
 assert.equal(r98.gravados[`${W}.5.AutoChannelEnable`], true);
 assert.equal(r98.gravados[`${W}.5.Channel`], undefined, 'automático não grava canal fixo');
+assert.deepEqual(r98.outraArvore, [], 'TR-098: nenhum script procura Device.* (o GenieACS perguntaria a raiz)');
 console.log('ok  TR-098: IP, canais (ler/gravar) e aparelhos');
 
 // ---------------------------------------------------------------- TR-181 (Device.)
 const r181 = roteador({
+  'Device.DeviceInfo.SoftwareVersion': '3.2.1',
   'Device.PPP.Interface.1.IPCP.LocalIPAddress': '100.64.1.2',
   'Device.IP.Interface.1.IPv4Address.1.IPAddress': '192.168.0.1',
   'Device.WiFi.Radio.1.Channel': 1, 'Device.WiFi.Radio.1.AutoChannelEnable': false, 'Device.WiFi.Radio.1.PossibleChannels': '1,2,3,4,5,6,7,8,9,10,11', 'Device.WiFi.Radio.1.OperatingFrequencyBand': '2.4GHz',
@@ -81,10 +94,54 @@ ap = JSON.parse(r181.rodar('dmk_aparelhos'));
 assert.deepEqual(ap, [{ n: 'Notebook', m: 'dd:dd:dd:00:00:05', i: '192.168.0.50', c: '5' }], 'TR-181: faixa pelo AccessPoint -> SSID -> Radio');
 r181.rodar('dmk_canal_5', '36');
 assert.equal(r181.gravados['Device.WiFi.Radio.2.AutoChannelEnable'], false); assert.equal(r181.gravados['Device.WiFi.Radio.2.Channel'], 36);
+assert.deepEqual(r181.outraArvore, [], 'TR-181: nenhum script procura InternetGatewayDevice.* além do teste da raiz');
 console.log('ok  TR-181: IP, canais (ler/gravar) e aparelhos');
 
 // Roteador só 2,4 GHz: canal 5 GHz vazio (o painel esconde)
-const so24 = roteador({ [`${W}.1.Channel`]: 3, [`${W}.1.AutoChannelEnable`]: false, [`${W}.1.Standard`]: 'b,g,n' });
+const so24 = roteador({ 'InternetGatewayDevice.DeviceInfo.SoftwareVersion': '1.0', [`${W}.1.Channel`]: 3, [`${W}.1.AutoChannelEnable`]: false, [`${W}.1.Standard`]: 'b,g,n' });
 assert.equal(so24.rodar('dmk_canal_5'), '');
 assert.equal(so24.rodar('dmk_wan_ip'), '');
+assert.deepEqual(so24.outraArvore, []);
+
+// ---------------------------------------------------------------- Intelbras W4-300F 1.33.19 (Bifrost, TR-098, só 2,4 GHz)
+// Login PPPoE no WANConnectionDevice.2 (o .1 é a WAN DHCP desligada). O firmware recusa GetParameterNames
+// de caminho vazio (9003): nenhum script pode procurar Device.* nele, senão a sessão cai antes do PPPoE.
+const WC = 'InternetGatewayDevice.WANDevice.1.WANConnectionDevice';
+const w4 = roteador({
+  'InternetGatewayDevice.DeviceInfo.SoftwareVersion': '1.33.19',
+  'InternetGatewayDevice.ManagementServer.URL': 'http://acs.starnet.com.br:7547/',
+  [`${WC}.1.WANIPConnection.1.ExternalIPAddress`]: '0.0.0.0',
+  [`${WC}.2.WANPPPConnection.1.Username`]: 'starnet.carlos',
+  [`${WC}.2.WANPPPConnection.1.ExternalIPAddress`]: '100.64.23.45',
+  [`${W}.1.SSID`]: 'CARLOS_2G', [`${W}.1.KeyPassphrase`]: '',
+  [`${W}.1.Channel`]: 6, [`${W}.1.AutoChannelEnable`]: true, [`${W}.1.PossibleChannels`]: '1-13', [`${W}.1.Standard`]: 'b,g,n',
+  [`${W}.1.AssociatedDevice.1.AssociatedDeviceMACAddress`]: '5C:CF:7F:10:20:31', [`${W}.1.AssociatedDevice.1.AssociatedDeviceIPAddress`]: '10.0.0.101',
+  'InternetGatewayDevice.LANDevice.1.Hosts.Host.1.MACAddress': '5c:cf:7f:10:20:31', 'InternetGatewayDevice.LANDevice.1.Hosts.Host.1.HostName': 'Celular-Carlos',
+  'InternetGatewayDevice.LANDevice.1.Hosts.Host.1.IPAddress': '10.0.0.101', 'InternetGatewayDevice.LANDevice.1.Hosts.Host.1.Active': true, 'InternetGatewayDevice.LANDevice.1.Hosts.Host.1.InterfaceType': '802.11',
+});
+assert.equal(w4.rodar('dmk_pppoe'), 'starnet.carlos', 'W4-300F: login PPPoE no WANConnectionDevice.2');
+assert.equal(w4.rodar('dmk_wan_ip'), '100.64.23.45');
+assert.equal(w4.rodar('dmk_wifi_ssid'), 'CARLOS_2G');
+assert.equal(w4.rodar('dmk_wifi_senha'), '', 'senha nunca é lida');
+assert.equal(w4.rodar('dmk_canal_24'), 'auto|6|1-13');
+assert.equal(w4.rodar('dmk_canal_5'), '', 'só 2,4 GHz: aba de 5 GHz escondida');
+assert.deepEqual(JSON.parse(w4.rodar('dmk_aparelhos')).map((a) => [a.n, a.c]), [['Celular-Carlos', '24']]);
+assert.equal(w4.rodar('dmk_wifi_ssid', 'CARLOS_NOVO'), 'CARLOS_NOVO');
+w4.rodar('dmk_wifi_senha', 'Senha2026forte');
+assert.equal(w4.gravados[`${W}.1.SSID`], 'CARLOS_NOVO'); assert.equal(w4.gravados[`${W}.1.KeyPassphrase`], 'Senha2026forte');
+w4.rodar('dmk_canal_24', '1');
+assert.equal(w4.gravados[`${W}.1.Channel`], 1); assert.equal(w4.gravados[`${W}.1.AutoChannelEnable`], false);
+assert.deepEqual(w4.outraArvore, [], 'W4-300F: nenhum caminho Device.* (seria GetParameterNames vazio -> 9003)');
+console.log('ok  Intelbras W4-300F: PPPoE, IP, Wi-Fi, senha, canal e aparelhos sem perguntar a raiz');
+
+// Roteador TR-098 sem PPPoE (WAN DHCP): login vazio SEM ir procurar Device.PPP (era o que fazia antes)
+const dhcp = roteador({ 'InternetGatewayDevice.DeviceInfo.SoftwareVersion': '1', [`${WC}.1.WANIPConnection.1.ExternalIPAddress`]: '189.1.2.3' });
+assert.equal(dhcp.rodar('dmk_pppoe'), '');
+assert.equal(dhcp.rodar('dmk_wan_ip'), '189.1.2.3');
+assert.deepEqual(dhcp.outraArvore, []);
+console.log('ok  TR-098 sem PPPoE: não procura a árvore TR-181');
+// Rede principal = a de MENOR número (WLANConfiguration.2 antes da .10: comparação numérica, sem localeCompare)
+const dez = roteador({ 'InternetGatewayDevice.DeviceInfo.SoftwareVersion': '1', [W + '.10.SSID']: 'DEZ', [W + '.2.SSID']: 'DOIS' });
+assert.equal(dez.rodar('dmk_wifi_ssid'), 'DOIS');
+console.log('ok  ordem numérica das redes (.2 antes de .10)');
 console.log('teste-scripts: OK (todos os passos)');

@@ -31,6 +31,7 @@ Object.assign(DISP[0].VirtualParameters, {
   dmk_aparelhos: { _value: JSON.stringify([{ n: 'PC-Sala', m: 'bb:bb:bb:00:00:03', i: '192.168.1.20', c: 'cabo' }, { n: 'Celular-Ana', m: 'aa:aa:aa:00:00:01', i: '192.168.1.10', c: '24' }]), _timestamp: agora },
 });
 const gravados = {}; const tarefas = []; const apagados = [];
+let informNoAcs = '// inform editado pelo provedor';   // texto da provision "inform" que já está no GenieACS
 const valorDe = (d, k) => k.split('.').reduce((n, p) => n?.[p], d)?._value ?? k.split('.').reduce((n, p) => n?.[p], d);
 
 const nbiFalsa = http.createServer((req, res) => {
@@ -56,10 +57,11 @@ const nbiFalsa = http.createServer((req, res) => {
     const col = /^\/(provisions|presets)\/$/.exec(u.pathname);
     if (req.method === 'GET' && col) {   // "inform" já existe (não pode ser sobrescrito); o resto falta
       const q = JSON.parse(u.searchParams.get('query'));
-      res.end(JSON.stringify(q._id === 'inform' ? [{ _id: 'inform' }] : [])); return;
+      res.end(JSON.stringify(q._id === 'inform' ? [{ _id: 'inform', script: informNoAcs }] : [])); return;
     }
     if (req.method === 'GET' && u.pathname === '/faults/') {
       const q = JSON.parse(u.searchParams.get('query'));
+      if (q.channel) { res.end(JSON.stringify(q.channel.$in.includes('dmk') ? [{ _id: 'A-1:dmk' }] : [])); return; }   // falha antiga do script
       res.end(JSON.stringify(q._id === 'A-1:task_tf1' ? [{ _id: 'A-1:task_tf1', code: 'cwmp.9000', message: 'Method not supported' }] : []));
       return;
     }
@@ -107,6 +109,7 @@ const nbiFalsa = http.createServer((req, res) => {
   const declarados = [];
   const declareFalso = (caminho, quando, def) => {
     declarados.push([caminho, def]);
+    if (caminho === 'InternetGatewayDevice.DeviceInfo.SoftwareVersion') return Object.assign([{ path: caminho, value: ['1.0'] }], { size: 1 });
     if (caminho === 'InternetGatewayDevice.ManagementServer.URL') return [{ path: caminho, value: ['http://127.0.0.1:7547/starnet'] }];
     if (caminho === 'Tags.*') return [{ path: 'Tags.dmk_velho', value: [true] }, { path: 'Tags.outra', value: [true] }];
     return Object.assign([], { size: 0 });
@@ -115,12 +118,22 @@ const nbiFalsa = http.createServer((req, res) => {
   igual(declarados.find(([c]) => c === 'Tags.dmk_velho')[1], { value: false }, 'tag antiga sai');
   assert.ok(!declarados.some(([c, d]) => c === 'Tags.outra' && d), 'tag de outro sistema fica');
   igual(declarados.find(([c]) => c === 'Tags.dmk_127_0_0_1_starnet')[1], { value: true }, 'tag nova entra');
+  assert.ok(!declarados.some(([c]) => c.startsWith('Device.')), 'TR-098: provision não procura Device.* (GetParameterNames vazio -> 9003 no W4-300F)');
+  // TR-181: endereço lido de Device.ManagementServer.URL
+  const decl181 = [];
+  vm.runInNewContext(scripts.PROVISION, { Date: { now: () => 1 }, declare: (c, q, def) => {
+    decl181.push([c, def]);
+    if (c === 'Device.ManagementServer.URL') return [{ path: c, value: ['http://127.0.0.1:7547/exemplo'] }];
+    return Object.assign([], { size: 0 });
+  } });
+  igual(decl181.find(([c]) => c === 'Tags.dmk_127_0_0_1_exemplo')[1], { value: true }, 'TR-181: tag pelo Device.ManagementServer.URL');
   for (const [nome, s] of Object.entries(scripts.VIRTUAIS)) new vm.Script(`(function(args, declare){${s}\n})`, { filename: nome });
 
   // dmk_wifi_senha: grava no 1º campo existente das redes escolhidas (principal + mesmo nome)
   const sets = [];
   const declSenha = (c, q, def) => {
     if (def) { sets.push([c, def.value]); return []; }
+    if (c === 'InternetGatewayDevice.DeviceInfo.SoftwareVersion') return Object.assign([{}], { size: 1 });
     if (c === 'InternetGatewayDevice.LANDevice.1.WLANConfiguration.*.SSID') return [
       { path: 'InternetGatewayDevice.LANDevice.1.WLANConfiguration.1.SSID', value: ['CASA'] },
       { path: 'InternetGatewayDevice.LANDevice.1.WLANConfiguration.5.SSID', value: ['CASA'] },
@@ -135,12 +148,27 @@ const nbiFalsa = http.createServer((req, res) => {
   igual(ret.value, ['segredo123', 'xsd:string']);
   igual(fnSenha([{}, {}], declSenha).value, ['', 'xsd:string'], 'leitura da senha é vazia');
 
+  // Frases das falhas: roteador (cwmp.*) x ACS (script, commits), com o campo recusado
+  const { fraseDaFalha } = require('../servidor/lib/nbi');
+  assert.equal(fraseDaFalha({ code: 'cwmp.9003', message: 'Invalid arguments' }), 'O roteador recusou o comando: o roteador não aceitou o pedido do ACS (Invalid arguments) (código 9003).');
+  assert.match(fraseDaFalha({ code: 'cwmp.9003', message: 'Invalid arguments', detail: { setParameterValuesFault: [{ parameterName: 'X.KeyPassphrase', faultCode: '9007', faultString: 'Invalid parameter value' }] } }), /^O roteador recusou o comando: senha do Wi-Fi: valor recusado pelo roteador \(código 9003\)\. Tente uma senha mais forte/);
+  assert.match(fraseDaFalha({ code: 'too_many_commits', message: 'Too many commit iterations' }), /^O ACS não conseguiu concluir o comando: .*repetiu demais/);
+  assert.match(fraseDaFalha({ code: 'script.Error', message: 'Script execution timed out after 50ms' }), /^O ACS não conseguiu concluir o comando: Script execution timed out/);
+
   // 3) scripts gravados no "GenieACS"
   await instalarScriptsNoAcs();
   for (const k of ['/provisions/dmk', '/presets/dmk', '/virtual_parameters/dmk_pppoe', '/virtual_parameters/dmk_wifi_ssid', '/virtual_parameters/dmk_wifi_senha']) assert.ok(gravados[k], 'gravou ' + k);
   assert.equal(JSON.parse(gravados['/presets/dmk']).configurations[0].name, 'dmk');
   assert.ok(gravados['/provisions/bootstrap'] && gravados['/presets/default'], 'básico que faltava foi criado');
-  assert.ok(!gravados['/provisions/inform'] && !gravados['/presets/inform'], 'o que já existia não foi sobrescrito');
+  assert.ok(!gravados['/provisions/inform'] && !gravados['/presets/inform'], 'o que já existia (editado) não foi sobrescrito');
+  assert.deepEqual(apagados, ['/faults/A-1%3Admk'], 'falha antiga do canal dmk limpa (scripts novos rodam na próxima conexão)');
+  apagados.length = 0;
+  // "inform" ainda igual ao original do GenieACS: trocada pela versão que só usa a árvore do modelo
+  informNoAcs = scripts.BASE_ANTIGAS.inform[0].split('\n').join('\r\n');   // GenieACS pode guardar com CRLF
+  await instalarScriptsNoAcs();
+  assert.ok(gravados['/provisions/inform'] && gravados['/provisions/inform'].includes('raiz + ".ManagementServer.ConnectionRequestUsername"'), 'inform original atualizada');
+  assert.ok(!gravados['/provisions/inform'].includes('declare("Device.'), 'inform nova não procura Device.* em todo roteador');
+  apagados.length = 0;
 
   // 4) Central: sem sessão não entra; cadastra provedores; endereço repetido é recusado
   const central = navegador();

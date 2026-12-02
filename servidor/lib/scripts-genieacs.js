@@ -29,14 +29,42 @@ function chaveDoEndereco(url) {
   return chave ? 'dmk_' + chave.slice(0, 60) : '';
 }
 
+/**
+ * Modelo de dados do roteador (TR-098 "InternetGatewayDevice" ou TR-181 "Device") SEM perguntar a
+ * raiz ao roteador. Procurar "Device.*" num roteador TR-098 (ou o contrário) faz o GenieACS mandar
+ * GetParameterNames com caminho VAZIO, e alguns firmwares recusam com 9003 "Invalid arguments"
+ * (ex.: Intelbras W4-300F 1.33.19): a sessão inteira cai e o login PPPoE nunca é lido.
+ * O SoftwareVersion vem em todo Inform (obrigatório no TR-098 e no TR-181), então já está no ACS
+ * e {path: 1} não gera pedido nenhum ao roteador TR-098.
+ */
+const RAIZ = `
+function raizDoModelo() {
+  return declare("InternetGatewayDevice.DeviceInfo.SoftwareVersion", {path: 1}).size ? "InternetGatewayDevice" : "Device";
+}
+// Ordem dos caminhos com os numeros como numero (WLANConfiguration.2 antes da .10). Sem
+// localeCompare(..., {numeric: true}): ele carrega o ICU e a 1a chamada leva ~30 ms, e o GenieACS
+// derruba o script que passa de 50 ms ("Script execution timed out after 50ms").
+function compararCaminho(a, b) {
+  const x = String(a).split("."), y = String(b).split(".");
+  for (let i = 0; i < x.length && i < y.length; i++) {
+    if (x[i] === y[i]) continue;
+    const nx = Number(x[i]), ny = Number(y[i]);
+    if (x[i] !== "" && y[i] !== "" && !isNaN(nx) && !isNaN(ny)) return nx - ny;
+    return x[i] < y[i] ? -1 : 1;
+  }
+  return x.length - y.length;
+}
+`;
+
 const PROVISION = `// DMK ACS - gerado pelo painel DMK ACS (nao editar aqui: o painel regrava ao ligar).
 // Roda em toda conexao do roteador (preset "dmk").
 const cinco = Date.now(300000);
+${RAIZ}
+const raiz = raizDoModelo();
 
 // 1) Endereco do ACS gravado no roteador -> chave do provedor -> tag dmk_*
 let endereco = "";
-for (const p of declare("InternetGatewayDevice.ManagementServer.URL", {value: cinco})) if (p.value && p.value[0]) endereco = p.value[0];
-if (!endereco) for (const p of declare("Device.ManagementServer.URL", {value: cinco})) if (p.value && p.value[0]) endereco = p.value[0];
+for (const p of declare(raiz + ".ManagementServer.URL", {value: cinco})) if (p.value && p.value[0]) endereco = p.value[0];
 const chave = (${chaveDoEndereco.toString()})(endereco);
 
 // Tira marcas dmk_ antigas (roteador mudou de provedor) e poe a atual
@@ -59,13 +87,13 @@ declare("VirtualParameters.dmk_canal_5", {value: cinco});
 
 // Redes Wi-Fi "principais": a de menor numero com nome e as outras com o MESMO nome
 // (dual band 2,4 + 5 GHz com nome igual). Rede de visitante, com outro nome, fica de fora.
-const REDES = `
+const REDES = `${RAIZ}
 function redesWifi(quando) {
   const h = Date.now(3600000);
   const todas = [];
-  for (const p of declare("InternetGatewayDevice.LANDevice.1.WLANConfiguration.*.SSID", {path: h, value: quando})) todas.push(p);
-  for (const p of declare("Device.WiFi.SSID.*.SSID", {path: h, value: quando})) todas.push(p);
-  todas.sort(function (a, b) { return a.path.localeCompare(b.path, "en", {numeric: true}); });
+  const caminho = raizDoModelo() === "Device" ? "Device.WiFi.SSID.*.SSID" : "InternetGatewayDevice.LANDevice.1.WLANConfiguration.*.SSID";
+  for (const p of declare(caminho, {path: h, value: quando})) todas.push(p);
+  todas.sort(function (a, b) { return compararCaminho(a.path, b.path); });
   let principal = null;
   for (const p of todas) if (p.value && p.value[0]) { principal = p; break; }
   if (!principal) principal = todas[0] || null;
@@ -78,7 +106,7 @@ function redesWifi(quando) {
 
 // Radios (2,4 e 5 GHz) do roteador: o 1o de cada faixa. TR-098 nao diz a faixa direto: vem dos
 // canais possiveis, do canal atual (> 14 = 5 GHz) ou do padrao (a/ac/ax sem b/g = 5 GHz).
-const RADIOS = `
+const RADIOS = `${RAIZ}
 function faixaDe(canal, possiveis, padrao, faixa) {
   if (faixa) return String(faixa).indexOf("5") === 0 ? "5" : "24";
   const nums = String(possiveis || "").match(/\\d+/g) || [];
@@ -98,10 +126,10 @@ function radios(quando) {
       porBase[base][campo] = p.value ? p.value[0] : "";
     }
   };
-  for (const c of ["Channel", "AutoChannelEnable", "PossibleChannels", "Standard"]) ler("InternetGatewayDevice.LANDevice.1.WLANConfiguration.*", c);
-  for (const c of ["Channel", "AutoChannelEnable", "PossibleChannels", "OperatingFrequencyBand"]) ler("Device.WiFi.Radio.*", c);
+  if (raizDoModelo() === "Device") for (const c of ["Channel", "AutoChannelEnable", "PossibleChannels", "OperatingFrequencyBand"]) ler("Device.WiFi.Radio.*", c);
+  else for (const c of ["Channel", "AutoChannelEnable", "PossibleChannels", "Standard"]) ler("InternetGatewayDevice.LANDevice.1.WLANConfiguration.*", c);
   const lista = Object.keys(porBase).map(function (k) { return porBase[k]; });
-  lista.sort(function (a, b) { return a.base.localeCompare(b.base, "en", {numeric: true}); });
+  lista.sort(function (a, b) { return compararCaminho(a.base, b.base); });
   const r = {};
   for (const x of lista) {
     if (x.Channel === undefined && x.AutoChannelEnable === undefined) continue;
@@ -140,24 +168,27 @@ return {writable: true, value: [(auto ? "auto" : String(r.Channel || "")) + "|" 
 
 const VIRTUAIS = {
   dmk_pppoe: `// DMK ACS - login PPPoE do cliente (liga o roteador ao cadastro do cliente)
+${RAIZ}
 const h = Date.now(3600000);
 const quando = (args[0] && args[0].value) || Date.now();
+const caminho = raizDoModelo() === "Device" ? "Device.PPP.Interface.*.Username" : "InternetGatewayDevice.WANDevice.*.WANConnectionDevice.*.WANPPPConnection.*.Username";
 let v = "";
-for (const p of declare("InternetGatewayDevice.WANDevice.*.WANConnectionDevice.*.WANPPPConnection.*.Username", {path: h, value: quando})) if (!v && p.value && p.value[0]) v = p.value[0];
-if (!v) for (const p of declare("Device.PPP.Interface.*.Username", {path: h, value: quando})) if (!v && p.value && p.value[0]) v = p.value[0];
+for (const p of declare(caminho, {path: h, value: quando})) if (!v && p.value && p.value[0]) v = p.value[0];
 return {writable: false, value: [v, "xsd:string"]};
 `,
 
   dmk_wan_ip: `// DMK ACS - IP de internet do roteador (WAN: PPPoE ou IP), o primeiro que nao e de rede local
+${RAIZ}
 const h = Date.now(3600000);
 const quando = (args[0] && args[0].value) || Date.now();
 const local = function (ip) { return !ip || ip === "0.0.0.0" || /^(127\\.|169\\.254\\.|192\\.168\\.)/.test(ip); };
 let v = "";
-for (const c of [
-  "InternetGatewayDevice.WANDevice.*.WANConnectionDevice.*.WANPPPConnection.*.ExternalIPAddress",
-  "InternetGatewayDevice.WANDevice.*.WANConnectionDevice.*.WANIPConnection.*.ExternalIPAddress",
+for (const c of raizDoModelo() === "Device" ? [
   "Device.PPP.Interface.*.IPCP.LocalIPAddress",
   "Device.IP.Interface.*.IPv4Address.*.IPAddress",
+] : [
+  "InternetGatewayDevice.WANDevice.*.WANConnectionDevice.*.WANPPPConnection.*.ExternalIPAddress",
+  "InternetGatewayDevice.WANDevice.*.WANConnectionDevice.*.WANIPConnection.*.ExternalIPAddress",
 ]) {
   if (v) break;
   for (const p of declare(c, {path: h, value: quando})) if (!v && p.value && !local(String(p.value[0]))) v = String(p.value[0]);
@@ -188,34 +219,40 @@ const faixaDaRede = {};
 const rs = radios(h);
 for (const f of Object.keys(rs)) faixaDaRede[rs[f].base] = f;
 const wifi = {};
-// Faixa de cada WLANConfiguration pelos dados ja lidos (sem ir de novo ao roteador por aparelho)
-const confRede = {};
-for (const campo of ["Channel", "PossibleChannels", "Standard"]) for (const p of declare("InternetGatewayDevice.LANDevice.1.WLANConfiguration.*." + campo, {path: h, value: h})) {
-  const base = p.path.slice(0, p.path.length - campo.length - 1);
-  confRede[base] = confRede[base] || {};
-  confRede[base][campo] = p.value ? p.value[0] : "";
-}
-for (const a of grupo("InternetGatewayDevice.LANDevice.1.WLANConfiguration.*.AssociatedDevice.*", ["AssociatedDeviceMACAddress", "AssociatedDeviceIPAddress"])) {
-  const rede = a._base.split(".").slice(0, 5).join(".");
-  const conf = confRede[rede] || {};
-  wifi[mac(a.AssociatedDeviceMACAddress)] = {ip: a.AssociatedDeviceIPAddress, c: faixaDaRede[rede] || faixaDe(conf.Channel, conf.PossibleChannels, conf.Standard)};
-}
-for (const a of grupo("Device.WiFi.AccessPoint.*.AssociatedDevice.*", ["MACAddress"])) {
-  const ap = a._base.split(".").slice(0, 4).join(".");
-  let c = "wifi";
-  for (const s of declare(ap + ".SSIDReference", {path: h, value: h})) {
-    const ssid = String(s.value ? s.value[0] : "").replace(/\\.$/, "");
-    for (const l of declare(ssid + ".LowerLayers", {path: h, value: h})) {
-      const radio = String(l.value ? l.value[0] : "").replace(/\\.$/, "");
-      if (faixaDaRede[radio]) c = faixaDaRede[radio];
-    }
+// So a arvore do modelo do roteador (procurar a outra faz o GenieACS perguntar a raiz, ver raizDoModelo)
+const tr181 = raizDoModelo() === "Device";
+let hosts;
+if (!tr181) {
+  // Faixa de cada WLANConfiguration pelos dados ja lidos (sem ir de novo ao roteador por aparelho)
+  const confRede = {};
+  for (const campo of ["Channel", "PossibleChannels", "Standard"]) for (const p of declare("InternetGatewayDevice.LANDevice.1.WLANConfiguration.*." + campo, {path: h, value: h})) {
+    const base = p.path.slice(0, p.path.length - campo.length - 1);
+    confRede[base] = confRede[base] || {};
+    confRede[base][campo] = p.value ? p.value[0] : "";
   }
-  wifi[mac(a.MACAddress)] = {ip: "", c: c};
+  for (const a of grupo("InternetGatewayDevice.LANDevice.1.WLANConfiguration.*.AssociatedDevice.*", ["AssociatedDeviceMACAddress", "AssociatedDeviceIPAddress"])) {
+    const rede = a._base.split(".").slice(0, 5).join(".");
+    const conf = confRede[rede] || {};
+    wifi[mac(a.AssociatedDeviceMACAddress)] = {ip: a.AssociatedDeviceIPAddress, c: faixaDaRede[rede] || faixaDe(conf.Channel, conf.PossibleChannels, conf.Standard)};
+  }
+  hosts = grupo("InternetGatewayDevice.LANDevice.1.Hosts.Host.*", ["MACAddress", "HostName", "IPAddress", "Active", "InterfaceType", "Layer2Interface"]);
+} else {
+  for (const a of grupo("Device.WiFi.AccessPoint.*.AssociatedDevice.*", ["MACAddress"])) {
+    const ap = a._base.split(".").slice(0, 4).join(".");
+    let c = "wifi";
+    for (const s of declare(ap + ".SSIDReference", {path: h, value: h})) {
+      const ssid = String(s.value ? s.value[0] : "").replace(/\\.$/, "");
+      if (ssid) for (const l of declare(ssid + ".LowerLayers", {path: h, value: h})) {
+        const radio = String(l.value ? l.value[0] : "").replace(/\\.$/, "");
+        if (faixaDaRede[radio]) c = faixaDaRede[radio];
+      }
+    }
+    wifi[mac(a.MACAddress)] = {ip: "", c: c};
+  }
+  hosts = grupo("Device.Hosts.Host.*", ["PhysAddress", "HostName", "IPAddress", "Active", "Layer1Interface"]);
 }
 const lista = [];
 const vistos = {};
-const hosts = grupo("InternetGatewayDevice.LANDevice.1.Hosts.Host.*", ["MACAddress", "HostName", "IPAddress", "Active", "InterfaceType", "Layer2Interface"])
-  .concat(grupo("Device.Hosts.Host.*", ["PhysAddress", "HostName", "IPAddress", "Active", "Layer1Interface"]));
 for (const x of hosts) {
   const m = mac(x.MACAddress || x.PhysAddress);
   if (!m || vistos[m]) continue;
@@ -312,6 +349,43 @@ const daily = Date.now(86400000);
 // Unique inform offset per device for better load distribution
 const informTime = daily % 86400000;
 
+// DMK ACS: so a arvore do modelo do roteador (TR-098 ou TR-181). Declarar as duas faz o GenieACS
+// perguntar a raiz (GetParameterNames vazio), que alguns firmwares recusam (9003, ex. Intelbras W4-300F).
+const raiz = declare("InternetGatewayDevice.DeviceInfo.SoftwareVersion", {path: 1}).size ? "InternetGatewayDevice" : "Device";
+
+declare(raiz + ".ManagementServer.ConnectionRequestUsername", {value: daily}, {value: username});
+declare(raiz + ".ManagementServer.ConnectionRequestPassword", {value: daily}, {value: password});
+declare(raiz + ".ManagementServer.PeriodicInformEnable", {value: daily}, {value: true});
+declare(raiz + ".ManagementServer.PeriodicInformInterval", {value: daily}, {value: informInterval});
+declare(raiz + ".ManagementServer.PeriodicInformTime", {value: daily}, {value: informTime});`,
+  },
+  presets: {
+    bootstrap: { weight: 0, channel: 'bootstrap', events: { '0 BOOTSTRAP': true }, precondition: '', configurations: [{ type: 'provision', name: 'bootstrap', args: null }] },
+    default: { weight: 0, channel: 'default', precondition: '', events: {}, configurations: [{ type: 'provision', name: 'default', args: null }] },
+    inform: { weight: 0, channel: 'inform', precondition: '', events: {}, configurations: [{ type: 'provision', name: 'inform', args: null }] },
+  },
+};
+
+/**
+ * Provisions básicas que o painel pode trocar pela versão do DMK SÓ se estiverem exatamente como
+ * vieram do GenieACS (ou como o painel antigo criou). Editada à mão: nunca é mexida.
+ * "inform" original declarava InternetGatewayDevice.* E Device.* em todo roteador.
+ */
+const BASE_ANTIGAS = {
+  inform: [`// Device ID as user name
+const username = declare("DeviceID.ID", {value: 1}).value[0]
+
+// Password will be fixed for a given device because Math.random() is seeded with device ID by default.
+const password = Math.trunc(Math.random() * Number.MAX_SAFE_INTEGER).toString(36);
+
+const informInterval = 300;
+
+// Refresh values daily
+const daily = Date.now(86400000);
+
+// Unique inform offset per device for better load distribution
+const informTime = daily % 86400000;
+
 declare("InternetGatewayDevice.ManagementServer.ConnectionRequestUsername", {value: daily}, {value: username});
 declare("InternetGatewayDevice.ManagementServer.ConnectionRequestPassword", {value: daily}, {value: password});
 declare("InternetGatewayDevice.ManagementServer.PeriodicInformEnable", {value: daily}, {value: true});
@@ -322,13 +396,9 @@ declare("Device.ManagementServer.ConnectionRequestUsername", {value: daily}, {va
 declare("Device.ManagementServer.ConnectionRequestPassword", {value: daily}, {value: password});
 declare("Device.ManagementServer.PeriodicInformEnable", {value: daily}, {value: true});
 declare("Device.ManagementServer.PeriodicInformInterval", {value: daily}, {value: informInterval});
-declare("Device.ManagementServer.PeriodicInformTime", {value: daily}, {value: informTime});`,
-  },
-  presets: {
-    bootstrap: { weight: 0, channel: 'bootstrap', events: { '0 BOOTSTRAP': true }, precondition: '', configurations: [{ type: 'provision', name: 'bootstrap', args: null }] },
-    default: { weight: 0, channel: 'default', precondition: '', events: {}, configurations: [{ type: 'provision', name: 'default', args: null }] },
-    inform: { weight: 0, channel: 'inform', precondition: '', events: {}, configurations: [{ type: 'provision', name: 'inform', args: null }] },
-  },
+declare("Device.ManagementServer.PeriodicInformTime", {value: daily}, {value: informTime});`],
 };
+/** Compara scripts ignorando espaços e quebras de linha (o GenieACS pode guardar com \r\n). */
+const mesmoScript = (a, b) => String(a || '').replace(/\s+/g, '') === String(b || '').replace(/\s+/g, '');
 
-module.exports = { chaveDoEndereco, PROVISION, VIRTUAIS, PRESET, BASE };
+module.exports = { chaveDoEndereco, PROVISION, VIRTUAIS, PRESET, BASE, BASE_ANTIGAS, mesmoScript };

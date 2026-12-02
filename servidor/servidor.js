@@ -86,10 +86,24 @@ async function instalarScriptsNoAcs() {
     // Básico do GenieACS: só cria o que falta (VPS nova); nunca sobrescreve
     for (const [nome, s] of Object.entries(scripts.BASE.provisions)) if (!(await nbi.existe('provisions', nome))) { await nbi.gravarProvision(nome, s); log(`GenieACS: provision básica "${nome}" criada.`); }
     for (const [nome, p] of Object.entries(scripts.BASE.presets)) if (!(await nbi.existe('presets', nome))) { await nbi.gravarPreset(nome, p); log(`GenieACS: preset básico "${nome}" criado.`); }
+    // Básico ainda IGUAL ao original do GenieACS: troca pela versão do DMK (ex.: "inform" que perguntava
+    // a raiz dos roteadores TR-098). Editado por alguém: fica como está.
+    const canais = ['dmk'];
+    for (const [nome, antigos] of Object.entries(scripts.BASE_ANTIGAS)) {
+      const atual = await nbi.lerProvision(nome);
+      if (antigos.some((a) => scripts.mesmoScript(a, atual))) {
+        await nbi.gravarProvision(nome, scripts.BASE.provisions[nome]);
+        canais.push(nome);
+        log(`GenieACS: provision básica "${nome}" atualizada (só a árvore do modelo do roteador).`);
+      }
+    }
     // Do DMK: sempre regravados (versão nova do painel atualiza os scripts dentro do ACS)
     for (const [nome, s] of Object.entries(scripts.VIRTUAIS)) await nbi.gravarVirtual(nome, s);
     await nbi.gravarProvision('dmk', scripts.PROVISION);
     await nbi.gravarPreset('dmk', scripts.PRESET);
+    // Falhas dos scripts antigos: sem isso o GenieACS pula o canal por minutos/horas (espera dobrando)
+    const limpas = await nbi.limparFalhas(canais);
+    if (limpas) log(`GenieACS: ${limpas} falha(s) antiga(s) dos canais ${canais.join(', ')} limpa(s); os roteadores rodam os scripts novos na próxima conexão.`);
     estadoAcs.scriptsOk = true; estadoAcs.erro = '';
     log('Scripts do DMK gravados no GenieACS.');
   } catch (e) {
