@@ -44,6 +44,8 @@ const r98 = roteador({
   'InternetGatewayDevice.DeviceInfo.SoftwareVersion': 'V5R020',
   'InternetGatewayDevice.WANDevice.1.WANConnectionDevice.1.WANIPConnection.1.ExternalIPAddress': '0.0.0.0',
   'InternetGatewayDevice.WANDevice.1.WANConnectionDevice.2.WANPPPConnection.1.ExternalIPAddress': '177.10.20.30',
+  'InternetGatewayDevice.WANDevice.1.WANConnectionDevice.1.WANIPConnection.1.MACAddress': 'aa-bb-cc-00-00-10',
+  'InternetGatewayDevice.WANDevice.1.WANConnectionDevice.2.WANPPPConnection.1.MACAddress': 'aabbcc000011',
   [`${W}.1.Channel`]: 6, [`${W}.1.AutoChannelEnable`]: true, [`${W}.1.PossibleChannels`]: '1-13', [`${W}.1.Standard`]: 'b,g,n',
   [`${W}.2.Channel`]: 6, [`${W}.2.AutoChannelEnable`]: true, [`${W}.2.PossibleChannels`]: '1-13', [`${W}.2.Standard`]: 'b,g,n',   // rede de visitante, mesmo rádio
   [`${W}.5.Channel`]: 44, [`${W}.5.AutoChannelEnable`]: false, [`${W}.5.PossibleChannels`]: '36,40,44,48,149,153', [`${W}.5.Standard`]: 'a,n,ac',
@@ -60,6 +62,7 @@ const r98 = roteador({
   'InternetGatewayDevice.LANDevice.1.Hosts.Host.3.IPAddress': '192.168.1.30', 'InternetGatewayDevice.LANDevice.1.Hosts.Host.3.Active': false, 'InternetGatewayDevice.LANDevice.1.Hosts.Host.3.InterfaceType': 'Ethernet',
 });
 assert.equal(r98.rodar('dmk_wan_ip'), '177.10.20.30', 'TR-098: IP do PPPoE (pula o 0.0.0.0)');
+assert.equal(r98.rodar('dmk_wan_mac'), 'AA:BB:CC:00:00:11', 'TR-098: MAC da conexão com IP de internet, no formato AA:BB:...');
 assert.equal(r98.rodar('dmk_canal_24'), 'auto|6|1-13');
 assert.equal(r98.rodar('dmk_canal_5'), '44|44|36,40,44,48,149,153');
 let ap = JSON.parse(r98.rodar('dmk_aparelhos'));
@@ -79,6 +82,8 @@ const r181 = roteador({
   'Device.DeviceInfo.SoftwareVersion': '3.2.1',
   'Device.PPP.Interface.1.IPCP.LocalIPAddress': '100.64.1.2',
   'Device.IP.Interface.1.IPv4Address.1.IPAddress': '192.168.0.1',
+  'Device.Ethernet.Interface.1.MACAddress': '11:22:33:44:55:01', 'Device.Ethernet.Interface.1.Upstream': false,
+  'Device.Ethernet.Interface.2.MACAddress': '11:22:33:44:55:02', 'Device.Ethernet.Interface.2.Upstream': true,
   'Device.WiFi.Radio.1.Channel': 1, 'Device.WiFi.Radio.1.AutoChannelEnable': false, 'Device.WiFi.Radio.1.PossibleChannels': '1,2,3,4,5,6,7,8,9,10,11', 'Device.WiFi.Radio.1.OperatingFrequencyBand': '2.4GHz',
   'Device.WiFi.Radio.2.Channel': 149, 'Device.WiFi.Radio.2.AutoChannelEnable': true, 'Device.WiFi.Radio.2.PossibleChannels': '36,40,149', 'Device.WiFi.Radio.2.OperatingFrequencyBand': '5GHz',
   'Device.WiFi.SSID.1.LowerLayers': 'Device.WiFi.Radio.1.', 'Device.WiFi.SSID.2.LowerLayers': 'Device.WiFi.Radio.2.',
@@ -88,6 +93,7 @@ const r181 = roteador({
   'Device.Hosts.Host.1.Active': true, 'Device.Hosts.Host.1.Layer1Interface': 'Device.WiFi.SSID.2.',
 });
 assert.equal(r181.rodar('dmk_wan_ip'), '100.64.1.2', 'TR-181: IP do PPPoE (CGNAT conta como internet)');
+assert.equal(r181.rodar('dmk_wan_mac'), '11:22:33:44:55:02', 'TR-181: MAC da porta de subida');
 assert.equal(r181.rodar('dmk_canal_24'), '1|1|1,2,3,4,5,6,7,8,9,10,11');
 assert.equal(r181.rodar('dmk_canal_5'), 'auto|149|36,40,149');
 ap = JSON.parse(r181.rodar('dmk_aparelhos'));
@@ -101,6 +107,7 @@ console.log('ok  TR-181: IP, canais (ler/gravar) e aparelhos');
 const so24 = roteador({ 'InternetGatewayDevice.DeviceInfo.SoftwareVersion': '1.0', [`${W}.1.Channel`]: 3, [`${W}.1.AutoChannelEnable`]: false, [`${W}.1.Standard`]: 'b,g,n' });
 assert.equal(so24.rodar('dmk_canal_5'), '');
 assert.equal(so24.rodar('dmk_wan_ip'), '');
+assert.equal(so24.rodar('dmk_wan_mac'), '');
 assert.deepEqual(so24.outraArvore, []);
 
 // ---------------------------------------------------------------- Intelbras W4-300F 1.33.19 (Bifrost, TR-098, só 2,4 GHz)
@@ -113,6 +120,7 @@ const w4 = roteador({
   [`${WC}.1.WANIPConnection.1.ExternalIPAddress`]: '0.0.0.0',
   [`${WC}.2.WANPPPConnection.1.Username`]: 'starnet.carlos',
   [`${WC}.2.WANPPPConnection.1.ExternalIPAddress`]: '100.64.23.45',
+  [`${WC}.2.WANPPPConnection.1.MACAddress`]: '48:51:CF:1A:EC:2F',
   [`${W}.1.SSID`]: 'CARLOS_2G', [`${W}.1.KeyPassphrase`]: '',
   [`${W}.1.Channel`]: 6, [`${W}.1.AutoChannelEnable`]: true, [`${W}.1.PossibleChannels`]: '1-13', [`${W}.1.Standard`]: 'b,g,n',
   [`${W}.1.AssociatedDevice.1.AssociatedDeviceMACAddress`]: '5C:CF:7F:10:20:31', [`${W}.1.AssociatedDevice.1.AssociatedDeviceIPAddress`]: '10.0.0.101',
@@ -121,6 +129,7 @@ const w4 = roteador({
 });
 assert.equal(w4.rodar('dmk_pppoe'), 'starnet.carlos', 'W4-300F: login PPPoE no WANConnectionDevice.2');
 assert.equal(w4.rodar('dmk_wan_ip'), '100.64.23.45');
+assert.equal(w4.rodar('dmk_wan_mac'), '48:51:CF:1A:EC:2F');
 assert.equal(w4.rodar('dmk_wifi_ssid'), 'CARLOS_2G');
 assert.equal(w4.rodar('dmk_wifi_senha'), '', 'senha nunca é lida');
 assert.equal(w4.rodar('dmk_canal_24'), 'auto|6|1-13');

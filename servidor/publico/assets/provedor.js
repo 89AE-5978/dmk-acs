@@ -14,6 +14,7 @@
     aplicado: ['Enviado e aplicado', 'O roteador recebeu agora.'],
     'na-fila': ['Na fila do roteador', 'Ele não atendeu agora (desligado ou atrás de CGNAT). Recebe sozinho no próximo contato, em até 5 minutos.'],
   };
+  const POR = { pppoe: 'login PPPoE', mac: 'MAC', ip: 'IP', manual: 'escolha manual' };
 
   const lista = criarLista({
     cartao: $('[data-lista]'),
@@ -22,7 +23,7 @@
     vazio: { titulo: 'Nenhum roteador conectado ainda', texto: 'Aponte os roteadores dos clientes para o seu endereço de ACS (botão "Conectar roteadores"). Eles aparecem aqui sozinhos.' },
     aoAbrir: (r) => abrirFicha(r),
     colunas: [
-      { id: 'cliente', titulo: 'Cliente', largura: '23%', valor: (r) => r.cliente || r.pppoe, celula: (r) => `<div class="celula-dupla"><strong>${esc(r.cliente || 'Sem cliente vinculado')}</strong><small class="mono">${esc(r.pppoe || 'sem login PPPoE')}</small></div>` },
+      { id: 'cliente', titulo: 'Cliente', largura: '23%', valor: (r) => r.cliente || r.pppoe, celula: (r) => `<div class="celula-dupla"><strong>${esc(r.cliente || 'Sem cliente vinculado')}</strong><small class="mono">${esc(r.pppoe || (r.vinculo ? 'vinculado por ' + POR[r.vinculo.por] : 'sem login PPPoE'))}</small></div>` },
       { id: 'ssid', titulo: 'Wi-Fi', largura: '17%', valor: (r) => r.ssid, celula: (r) => esc(r.ssid || '—') },
       { id: 'modelo', titulo: 'Roteador', largura: '17%', valor: (r) => `${r.fabricante} ${r.modelo}`, celula: (r) => `<div class="celula-dupla"><span>${esc(r.modelo || '—')}</span><small>${esc(r.fabricante)}</small></div>` },
       { id: 'serial', titulo: 'Serial', largura: '11%', valor: (r) => r.serial, celula: (r) => `<span class="mono">${esc(r.serial)}</span>` },
@@ -124,7 +125,8 @@
         ${dado('usuario', 'Cliente', r.cliente)}${dado('etiqueta', 'Login PPPoE', r.pppoe, true)}
         ${dado('chip', 'Fabricante', r.fabricante)}${dado('roteador', 'Modelo', r.modelo)}
         ${dado('etiqueta', 'Serial', r.serial, true)}${dado('chip', 'Versão do firmware', r.versao)}
-        ${dado('ip', 'IP de internet do roteador', r.ip, true)}${dado('relogio', 'Último contato', dataHora(r.ultimoContato))}
+        ${dado('ip', 'IP de internet do roteador', r.ip, true)}${dado('etiqueta', 'MAC da WAN', r.mac, true)}
+        ${dado('link', 'Vínculo com o cliente', r.vinculo ? 'Por ' + POR[r.vinculo.por] : 'Sem vínculo')}${dado('relogio', 'Último contato', dataHora(r.ultimoContato))}
         </div>`;
       j.rodape.innerHTML = '';
       const atualizar = el(`<button type="button" class="btn">${ic('atualizar')}<span>Ler dados agora</span></button>`);
@@ -181,7 +183,7 @@
   $('[data-ajuda]').addEventListener('click', () => comoFunciona('Como funciona', `
     <ol class="passos">
       <li>Aqui aparecem só os roteadores configurados com o <strong>seu endereço de ACS</strong>.</li>
-      <li>O cliente é reconhecido pelo <strong>login PPPoE</strong> que está no roteador.</li>
+      <li>O cliente é reconhecido pelo <strong>login PPPoE</strong> que está no roteador. Sem PPPoE, o DMK Prisma liga o roteador ao cliente pelo <strong>MAC da WAN</strong> ou pelo <strong>IP</strong>, e o vínculo fica fixo.</li>
       <li>Clique num cliente para trocar o <strong>nome e a senha do Wi-Fi</strong> ou reiniciar o roteador.</li>
       <li><strong>Online</strong>: falou com o ACS nos últimos ${info?.onlineMin ?? 11} minutos. Comando para roteador que não atende na hora fica na fila e é aplicado no próximo contato.</li>
     </ol>`));

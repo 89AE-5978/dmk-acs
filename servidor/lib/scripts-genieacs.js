@@ -80,6 +80,7 @@ declare("VirtualParameters.dmk_wifi_ssid", {value: cinco});
 // A senha gravada fica no banco so ate a proxima renovacao: a leitura dela devolve vazio.
 declare("VirtualParameters.dmk_wifi_senha", {value: cinco});
 declare("VirtualParameters.dmk_wan_ip", {value: cinco});
+declare("VirtualParameters.dmk_wan_mac", {value: cinco});
 declare("VirtualParameters.dmk_canal_24", {value: cinco});
 declare("VirtualParameters.dmk_canal_5", {value: cinco});
 // dmk_aparelhos NAO entra aqui: a lista de aparelhos e lida so quando alguem abre a tela (pesada).
@@ -194,6 +195,40 @@ for (const c of raizDoModelo() === "Device" ? [
   for (const p of declare(c, {path: h, value: quando})) if (!v && p.value && !local(String(p.value[0]))) v = String(p.value[0]);
 }
 return {writable: false, value: [v, "xsd:string"]};
+`,
+
+  dmk_wan_mac: `// DMK ACS - MAC da WAN do roteador (o "caller-id" que o concentrador PPPoE/DHCP do provedor ve).
+// Liga o roteador ao cliente quando ele nao tem login PPPoE (ONU em modo roteador, DHCP/IPoE).
+// Formato AA:BB:CC:DD:EE:FF. Prefere a conexao que tem IP de internet (TR-181: a porta de subida).
+${RAIZ}
+const h = Date.now(3600000);
+const quando = (args[0] && args[0].value) || Date.now();
+const mac = function (x) { const s = String(x || "").toUpperCase().replace(/[^0-9A-F]/g, ""); return s.length === 12 && !/^0+$/.test(s) ? s.match(/../g).join(":") : ""; };
+const local = function (ip) { return !ip || ip === "0.0.0.0" || /^(127\\.|169\\.254\\.|192\\.168\\.)/.test(ip); };
+let comIp = "", qualquer = "";
+const ler = function (padrao, campos) {
+  const porBase = {};
+  for (const campo of campos) for (const p of declare(padrao + "." + campo, {path: h, value: quando})) {
+    const base = p.path.slice(0, p.path.length - campo.length - 1);
+    porBase[base] = porBase[base] || {};
+    porBase[base][campo] = p.value ? String(p.value[0]) : "";
+  }
+  for (const b of Object.keys(porBase).sort(compararCaminho)) {
+    const m = mac(porBase[b].MACAddress);
+    if (!m) continue;
+    if (!qualquer) qualquer = m;
+    if (!comIp && porBase[b].ExternalIPAddress !== undefined && !local(porBase[b].ExternalIPAddress)) comIp = m;
+    if (!comIp && (porBase[b].Upstream === "true" || porBase[b].Upstream === "1" || porBase[b].Upstream === true)) comIp = m;
+  }
+};
+if (raizDoModelo() === "InternetGatewayDevice") {
+  ler("InternetGatewayDevice.WANDevice.*.WANConnectionDevice.*.WANPPPConnection.*", ["MACAddress", "ExternalIPAddress"]);
+  ler("InternetGatewayDevice.WANDevice.*.WANConnectionDevice.*.WANIPConnection.*", ["MACAddress", "ExternalIPAddress"]);
+} else {
+  ler("Device.Ethernet.Interface.*", ["MACAddress", "Upstream"]);
+  qualquer = comIp;   // TR-181: so a porta de subida e WAN; as outras sao da rede local
+}
+return {writable: false, value: [comIp || qualquer, "xsd:string"]};
 `,
 
   dmk_canal_24: canalVirtual('24'),
