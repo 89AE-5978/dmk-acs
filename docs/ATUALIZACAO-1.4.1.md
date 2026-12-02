@@ -7,6 +7,21 @@ Intelbras W4-300F 1.33.19 recusa (hipótese reproduzida em laboratório). Detalh
 Todos os comandos abaixo são **na VPS, como root**. Portas: NBI do GenieACS `7557`, painel `7580`
 (confira em `/opt/dmk-acs/config/acs.env` se foram trocadas).
 
+## Causa confirmada no equipamento real (02/12/2026, 12:45 UTC)
+
+W4-300F 1.33.19 em produção (DMK ACS 1.4.0, GenieACS 1.2.16), escuta do `diagnostico-roteador.sh` durante um "Ler dados agora":
+
+```
+ACS -> GetParameterValues (1) …WLANConfiguration.1.Standard          roteador -> GetParameterValuesResponse
+ACS -> GetParameterNames ParameterPath="" NextLevel=1                roteador -> FALHA 9003 Invalid arguments
+ACS -> GetParameterValues (3) …Channel, …SSID, …WANPPPConnection.1.Username   roteador -> GetParameterValuesResponse
+ACS -> GetParameterNames ParameterPath="" NextLevel=1                roteador -> FALHA 9003 Invalid arguments
+```
+
+O roteador responde normalmente às leituras (inclusive do login PPPoE) e recusa **só** o pedido da raiz, que a
+1.4.1 deixa de fazer. As falhas guardadas (canais `dmk` e `inform`, sem campo de gravação recusado) e o
+retrato da leitura (`Username` lido, `dmk_pppoe` vazio) batem com isso.
+
 ## 0. Antes de tudo: confirmar a causa no W4-300F real (somente leitura)
 
 Não grava nada no GenieACS nem no painel, não reinicia serviço, não guarda arquivo:

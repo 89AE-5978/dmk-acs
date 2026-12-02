@@ -77,7 +77,9 @@ journalctl -u dmk-acs-cwmp --since "7 days ago" --no-pager 2>/dev/null | grep -F
 [ "$CAPTURA" -gt 0 ] 2>/dev/null || { echo; echo "(sem escuta: use --captura=SEGUNDOS para ver qual pedido gera a falha)"; exit 0; }
 command -v tcpdump >/dev/null || { echo "Sem tcpdump nesta VPS: a escuta não roda (instalar é alteração; decida antes)." >&2; exit 1; }
 titulo "Escutando a porta $PORTA_CWMP por $CAPTURA s (só ${MODELO}; nomes de métodos e parâmetros, sem valores)"
-timeout "$CAPTURA" tcpdump -i any -U -s 0 -w - "tcp port $PORTA_CWMP" 2>/dev/null | MODELO="$MODELO" PORTA="$PORTA_CWMP" node -e '
+echo "  >>> AGORA: no painel, abra a ficha do ${MODELO} e clique em \"Ler dados agora\" (ou reinicie o roteador)."
+echo "  >>> Aguarde: a escuta mostra o andamento a cada minuto e termina sozinha com a linha \"(fim da escuta: ...)\"."
+timeout "$CAPTURA" tcpdump -i any -U -s 0 -w - "tcp port $PORTA_CWMP" 2>/dev/null | MODELO="$MODELO" PORTA="$PORTA_CWMP" TOTAL="$CAPTURA" node -e '
 // Lê pcap da entrada (Ethernet, Linux "any" SLL/SLL2), remonta cada sentido de cada conexão TCP e
 // imprime os envelopes SOAP: pedido do ACS -> resposta/falha do roteador.
 const PORTA = Number(process.env.PORTA), MODELO = process.env.MODELO;
@@ -145,7 +147,15 @@ process.stdin.on("data", (c) => {
     buf = buf.subarray(16 + n);
   }
 });
+// Andamento a cada minuto (a escuta fica em silêncio até o roteador conversar com o ACS)
+const inicio = Date.now(), TOTAL = Number(process.env.TOTAL) || 0;
+const relogio = setInterval(() => {
+  const min = Math.round((Date.now() - inicio) / 60000);
+  const meus = [...porIp.values()].filter((m) => m.modelo === MODELO).length;
+  console.log(`  ... ${min} de ${Math.ceil(TOTAL / 60)} min: ${fluxos.size} conexões, ${envelopes} mensagens TR-069, ${meus} ${MODELO} visto(s)`);
+}, 60000);
 process.stdin.on("end", () => {
+  clearInterval(relogio);
   const meus = [...porIp.values()].filter((m) => m.modelo === MODELO).length;
   console.log(`\n(fim da escuta: ${fluxos.size} conexões, ${envelopes} mensagens TR-069, ${meus} roteador(es) ${MODELO} vistos; outros modelos: ${[...outros].join(", ") || "nenhum"})`);
   if (!fluxos.size) console.log("Nenhuma conexão na porta: confira se o tcpdump tem acesso à interface e se a porta CWMP é essa.");
