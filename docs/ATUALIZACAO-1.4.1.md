@@ -65,6 +65,8 @@ bash /opt/dmk-acs/codigo-fonte/vps/atualizar.sh --versao=correcao/w4-300f-pppoe-
 ```
 
 Depois do merge, para voltar a seguir a `main` (mesma versão 1.4.1): `bash /opt/dmk-acs/codigo-fonte/vps/atualizar.sh --forcar`.
+**Só depois do merge**: antes dele a `main` ainda tem a 1.4.0 e o `--forcar` voltaria a VPS para ela. A partir da 1.4.2 o
+atualizador recusa versão mais antiga que a em uso (mesmo com `--forcar`); para voltar de propósito, use `--voltar`.
 
 **Opção B: depois do merge na `main`:**
 
@@ -115,7 +117,7 @@ node -e 'const p=require("/root/dmk-acs-antes-1.4.1/provisions.json").find(x=>x.
 
 Voltar para a 1.4.0 **traz de volta** o problema do W4-300F. Depois de confirmar que a 1.4.0 está estável,
 `rm -rf /opt/dmk-acs/app.1.4.1`. Alternativa sem passos manuais: criar a tag `v1.4.0` no GitHub (commit
-`65c760b`) e usar `atualizar.sh --versao=v1.4.0 --forcar`; essa tag ainda não existe.
+`65c760b`) e usar `atualizar.sh --versao=v1.4.0 --voltar`; essa tag ainda não existe.
 
 ## Pontos de atenção
 

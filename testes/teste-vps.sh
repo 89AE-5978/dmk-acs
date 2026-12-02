@@ -117,6 +117,18 @@ grep -q "Voltou para a 1.0.1" "$T/saida.txt" || { cat "$T/saida.txt"; falha "rol
 [ "$(cat "$RAIZ/app/VERSION")" = 1.0.1 ] || falha "app não voltou"
 echo "ok  1.0.3 não subiu: voltou sozinha para a 1.0.1"
 
+# 4b) Versão MAIS ANTIGA no GitHub (ex.: --forcar antes do merge): recusada mesmo com --forcar; --voltar aceita
+git -C "$T/trabalho" show HEAD~1:servidor/servidor.js > "$T/trabalho/servidor/servidor.js"   # servidor bom de novo
+publicar 0.9.0
+if bash "$RAIZ/codigo-fonte/vps/atualizar.sh" --forcar > "$T/saida.txt" 2>&1; then falha "voltou para versão mais antiga sem --voltar"; fi
+grep -q "MAIS ANTIGA que a em uso (1.0.1). Nada foi alterado" "$T/saida.txt" || { cat "$T/saida.txt"; falha "mensagem da trava"; }
+[[ "$(saude_painel)" == *'"versao":"1.0.1"'* ]] && [ "$(cat "$RAIZ/app/VERSION")" = 1.0.1 ] || falha "a trava mexeu no painel"
+echo "ok  versão mais antiga recusada, mesmo com --forcar (nada alterado)"
+bash "$RAIZ/codigo-fonte/vps/atualizar.sh" --voltar > "$T/saida.txt" 2>&1 || { cat "$T/saida.txt"; falha "--voltar"; }
+for _ in $(seq 1 20); do [[ "$(saude_painel)" == *0.9.0* ]] && break; sleep 0.5; done
+[[ "$(saude_painel)" == *'"versao":"0.9.0"'* ]] || falha "--voltar não deixou a 0.9.0 no ar"
+echo "ok  --voltar volta de propósito para a versão mais antiga"
+
 # 5) Remoção completa com backup, sem tocar em mais nada
 bash "$RAIZ/codigo-fonte/dmk-acs.sh" remover --confirmar --salvar="$T/backup-final.tar.gz" > "$T/saida.txt" 2>&1 || { cat "$T/saida.txt"; falha "remover"; }
 [ ! -e "$RAIZ" ] || falha "pasta do módulo ficou"
