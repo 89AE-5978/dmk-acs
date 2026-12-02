@@ -5,22 +5,25 @@
 #
 # Opções: --versao=main|v1.2.0   ramo ou tag do GitHub (padrão: main)
 #         --forcar               reaplica mesmo se já estiver na versão
+#         --voltar               aceita instalar versão MAIS ANTIGA que a em uso (retorno de propósito)
 #         --genieacs             atualiza também o GenieACS (dentro da série 1.2)
 #
 # Passos: baixa do GitHub -> TESTA a versão nova antes de trocar -> backup único (regravado) em
 # /opt/dmk-acs/backups/ultimo.tar.gz -> troca o painel -> confere se subiu. Se a versão nova não
 # subir, volta sozinho para a anterior. Provedores, segredo e banco do ACS são preservados.
+# Versão do GitHub mais antiga que a em uso é recusada (mesmo com --forcar), salvo com --voltar.
 AQUI="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=lib.sh
 . "$AQUI/lib.sh"
 
-REF="main"; FORCAR=0; GENIE=0
+REF="main"; FORCAR=0; GENIE=0; VOLTAR=0
 for arg in "$@"; do
   case "$arg" in
     --versao=*) REF="${arg#*=}" ;;
     --forcar) FORCAR=1 ;;
     --genieacs) GENIE=1 ;;
-    -h|--help) sed -n '2,13p' "$0"; exit 0 ;;
+    --voltar) VOLTAR=1 ;;
+    -h|--help) sed -n '2,15p' "$0"; exit 0 ;;
     *) falhar "Opção desconhecida: $arg" ;;
   esac
 done
@@ -39,6 +42,11 @@ if git -C "$CODIGO" rev-parse -q --verify "refs/tags/$REF" >/dev/null; then alvo
 git -C "$CODIGO" rev-parse -q --verify "$alvo" >/dev/null || falhar "Versão/ramo '$REF' não existe no GitHub."
 nova="$(git -C "$CODIGO" show "$alvo:VERSION" | tr -d '[:space:]')"
 info "Versão no GitHub ($REF): $nova"
+# Trava: não volta para versão mais antiga sem pedir (ex.: --forcar com a main ainda na versão anterior)
+versao_menor() { [ "$1" != "$2" ] && [ "$(printf '%s\n%s\n' "$1" "$2" | sort -V | head -1)" = "$1" ]; }
+if [ "$atual" != "?" ] && versao_menor "$nova" "$atual" && [ "$VOLTAR" -eq 0 ]; then
+  falhar "A versão no GitHub ($REF: $nova) é MAIS ANTIGA que a em uso ($atual). Nada foi alterado. Se for um retorno de propósito, repita com --voltar."
+fi
 if [ "$nova" = "$atual" ] && [ "$FORCAR" -eq 0 ] && [ "$GENIE" -eq 0 ]; then ok "Já está na versão $atual. Nada a fazer."; exit 0; fi
 
 # 2) Monta e TESTA a versão nova numa pasta temporária
