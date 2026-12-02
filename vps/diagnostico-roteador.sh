@@ -82,7 +82,9 @@ timeout "$CAPTURA" tcpdump -i any -U -s 0 -w - "tcp port $PORTA_CWMP" 2>/dev/nul
 // imprime os envelopes SOAP: pedido do ACS -> resposta/falha do roteador.
 const PORTA = Number(process.env.PORTA), MODELO = process.env.MODELO;
 let buf = Buffer.alloc(0), link = null, le = true;
-const fluxos = new Map();   // "ip:porta" do roteador -> { cpe, acs, modelo, serial, ultimoPedido }
+const fluxos = new Map();   // "ip:porta" do roteador -> { ip, cpe, acs } (o que falta de cada sentido)
+const porIp = new Map();    // ip do roteador -> { modelo, serial, ultimoPedido }
+const outros = new Set(); let envelopes = 0;
 const tag = (x, n) => { const m = new RegExp(`<(?:[\\w-]+:)?${n}(?:\\s[^>]*)?>([\\s\\S]*?)</(?:[\\w-]+:)?${n}>`).exec(x); return m ? m[1].trim() : ""; };
 const todas = (x, n) => [...x.matchAll(new RegExp(`<(?:[\\w-]+:)?${n}(?:\\s[^>]*)?>([\\s\\S]*?)</(?:[\\w-]+:)?${n}>`, "g"))].map((m) => m[1].trim());
 const hora = () => new Date().toISOString().slice(11, 23);
@@ -103,12 +105,16 @@ function trecho(f, lado, dados) {
     const fim = s.indexOf(">", i) + 1, env = s.slice(0, fim);
     f[lado] = f[lado].subarray(Buffer.byteLength(s.slice(0, fim), "latin1")); s = s.slice(fim);
     const r = resumo(env);
-    if (r.modelo) { f.modelo = r.modelo; f.serial = r.serial; }
-    if (f.modelo !== MODELO) continue;
-    if (lado === "acs") { f.ultimoPedido = r.txt; console.log(`${hora()} ${f.serial}  ACS -> ${r.txt}`); }
+    envelopes++;
+    // O roteador é reconhecido pelo IP de origem: há firmware que abre uma conexão TCP nova a cada
+    // pedido HTTP, e só a 1ª (a do Inform) diz o modelo e o serial.
+    const m = porIp.get(f.ip) || {};
+    if (r.modelo) { m.modelo = r.modelo; m.serial = r.serial; porIp.set(f.ip, m); if (r.modelo !== MODELO) outros.add(r.modelo); }
+    if (m.modelo !== MODELO) continue;
+    if (lado === "acs") { m.ultimoPedido = r.txt; console.log(`${hora()} ${m.serial}  ACS -> ${r.txt}`); }
     else {
-      console.log(`${hora()} ${f.serial}  roteador -> ${r.txt}`);
-      if (r.nome === "Fault") console.log(`${" ".repeat(13)}>>> falha em resposta a: ${f.ultimoPedido || "(pedido não visto)"}`);
+      console.log(`${hora()} ${m.serial}  roteador -> ${r.txt}`);
+      if (r.nome === "Fault") console.log(`${" ".repeat(13)}>>> falha em resposta a: ${m.ultimoPedido || "(pedido não visto)"}`);
     }
   }
 }
@@ -126,7 +132,7 @@ function pacote(p) {
   const dados = p.subarray(t + thl, o + total);
   if (!dados.length) return;
   const daCpe = dp === PORTA, chave = daCpe ? `${src}:${sp}` : `${dst}:${dp}`;
-  if (!fluxos.has(chave)) fluxos.set(chave, { cpe: Buffer.alloc(0), acs: Buffer.alloc(0) });
+  if (!fluxos.has(chave)) fluxos.set(chave, { ip: daCpe ? src : dst, cpe: Buffer.alloc(0), acs: Buffer.alloc(0) });
   trecho(fluxos.get(chave), daCpe ? "cpe" : "acs", dados);
 }
 process.stdin.on("data", (c) => {
@@ -139,5 +145,10 @@ process.stdin.on("data", (c) => {
     buf = buf.subarray(16 + n);
   }
 });
-process.stdin.on("end", () => console.log("\n(fim da escuta)"));
+process.stdin.on("end", () => {
+  const meus = [...porIp.values()].filter((m) => m.modelo === MODELO).length;
+  console.log(`\n(fim da escuta: ${fluxos.size} conexões, ${envelopes} mensagens TR-069, ${meus} roteador(es) ${MODELO} vistos; outros modelos: ${[...outros].join(", ") || "nenhum"})`);
+  if (!fluxos.size) console.log("Nenhuma conexão na porta: confira se o tcpdump tem acesso à interface e se a porta CWMP é essa.");
+  else if (!meus) console.log(`Nenhum Inform do ${MODELO} na escuta: force uma conexão dele (reiniciar ou "Ler dados agora") e rode de novo.`);
+});
 '
