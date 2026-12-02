@@ -95,7 +95,8 @@ const nbiFalsa = http.createServer((req, res) => {
   assert.equal(r.status, 409, 'não cria segundo admin pelo primeiro acesso');
   const contas = JSON.parse(fs.readFileSync(path.join(pasta, 'contas.json'), 'utf8'));
   assert.ok(!JSON.stringify(contas).includes('Rio#Verde-2026x'), 'senha nunca em texto');
-  assert.equal((fs.statSync(path.join(pasta, 'contas.json')).mode & 0o777), 0o600);
+  // Permissão Unix (0600) só existe fora do Windows; a VPS é Linux
+  if (process.platform !== 'win32') assert.equal((fs.statSync(path.join(pasta, 'contas.json')).mode & 0o777), 0o600);
   console.log('ok  primeiro acesso (código do servidor, QR, recuperação, senha só em scrypt)');
 
   // 3) Entrada: senha -> autenticador -> sessão; sem sessão não entra

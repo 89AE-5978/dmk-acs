@@ -39,13 +39,16 @@ O painel só lista e só comanda roteadores com a marca do provedor logado (conf
 O painel só conhece estes parâmetros virtuais do GenieACS: `dmk_pppoe`, `dmk_wifi_ssid`, `dmk_wifi_senha`, `dmk_wan_ip` (IP de internet), `dmk_canal_24` / `dmk_canal_5` (canal por faixa: `auto|<atual>|<possíveis>`; grava `auto` ou o número) e `dmk_aparelhos` (lista de aparelhos em JSON, lida só sob pedido). Os scripts em `servidor/lib/scripts-genieacs.js` traduzem para o lugar certo de cada modelo:
 
 - TR-098 (`InternetGatewayDevice...WLANConfiguration.N`) e TR-181 (`Device.WiFi...`);
+- cada roteador só é consultado na árvore do **seu** modelo (TR-098 ou TR-181, decidido pelo `DeviceInfo.SoftwareVersion` que vem no Inform). Procurar a outra árvore fazia o GenieACS mandar `GetParameterNames` de caminho vazio, que alguns firmwares recusam com **9003 Invalid arguments** (ex.: Intelbras W4-300F 1.33.19: ficava online, mas "sem login PPPoE");
 - grava na rede principal **e nas de mesmo nome** (2,4 + 5 GHz iguais); rede de visitante fica de fora;
 - senha: grava só no campo que o modelo tem (`KeyPassphrase`, `PreSharedKey.1.KeyPassphrase` ou `PreSharedKey.1.PreSharedKey`). A leitura volta vazia, então a senha não fica guardada no banco do ACS.
 - O cliente é reconhecido pelo **login PPPoE** lido do roteador.
 - Canal: o 1º rádio de cada faixa (TR-098: faixa pelos canais possíveis, canal > 14 ou padrão a/ac/ax; TR-181: `OperatingFrequencyBand`); grava `AutoChannelEnable` e `Channel`.
 - Aparelhos: tabela de hosts + clientes associados ao Wi-Fi (faixa de cada um pela rede onde está).
 
-Comando para roteador que não atende na hora (desligado, atrás de CGNAT) fica na fila do ACS e é aplicado no próximo contato (inform a cada 5 min). Se o roteador **recusar** o comando, o painel mostra o motivo e limpa o comando.
+Comando para roteador que não atende na hora (desligado, atrás de CGNAT) fica na fila do ACS e é aplicado no próximo contato (inform a cada 5 min). Se o roteador **recusar** o comando, o painel mostra o motivo (com o campo recusado, ex.: "senha do Wi-Fi") e limpa o comando. Falha do próprio ACS (ex.: script que passou de 50 ms) aparece como "O ACS não conseguiu concluir", não como recusa do roteador.
+
+Ao ligar, o painel regrava os scripts do DMK, troca a provision básica `inform` pela versão que só usa a árvore do modelo **se ela ainda for a original** (editada à mão: não mexe) e limpa as falhas antigas dos canais `dmk`/`inform`, para cada roteador rodar os scripts novos já na próxima conexão (sem esperar o intervalo de nova tentativa do GenieACS).
 
 ## Segurança do painel público
 
@@ -106,8 +109,11 @@ O instalador recusa porta ocupada e diz quem está usando; todas podem ser troca
 node testes/teste-servidor.js   # painel + GenieACS imitado: separação, ativar/desativar, Wi-Fi, canal, aparelhos, recusa, tickets, integração
 node testes/teste-scripts.js    # parâmetros virtuais contra roteadores TR-098 e TR-181 imitados (IP, canais, aparelhos)
 node testes/teste-seguranca.js  # login, autenticador, bloqueios de conta/IP, anti-CSRF, clientes avulsos e app
-bash testes/teste-vps.sh        # atualizador e removedor numa VPS imitada (rollback, backup único, não toca no Prisma)
+bash testes/teste-vps.sh        # atualizador e removedor numa VPS imitada (rollback, backup único, não toca no Prisma) - Linux
 ```
+
+**Laboratório local** (GenieACS real + roteadores TR-069 simulados, dados fictícios, inclusive o Intelbras W4-300F):
+veja [laboratorio/README.md](laboratorio/README.md) (`cd laboratorio && npm install && node iniciar.js`).
 
 ## Próximos passos
 

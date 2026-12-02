@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DMK ACS · Laboratório TR-069</title>
+<style>
+  :root { --verde: #147e60; --borda: #d8dee4; --fraco: #5b6670; --erro: #b42318; --fundo: #f6f8f9; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background: var(--fundo); color: #17212b; }
+  header { background: var(--verde); color: #fff; padding: 14px 20px; display: flex; gap: 16px; align-items: baseline; flex-wrap: wrap; }
+  header h1 { font-size: 18px; margin: 0; }
+  header a { color: #fff; }
+  main { padding: 16px 20px; display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(420px, 1fr)); }
+  section { background: #fff; border: 1px solid var(--borda); border-radius: 10px; padding: 14px; min-width: 0; }
+  h2 { font-size: 15px; margin: 0 0 4px; }
+  .sub { color: var(--fraco); font-size: 12px; margin-bottom: 10px; }
+  .acoes { display: flex; gap: 8px; margin-bottom: 10px; }
+  button { border: 1px solid var(--borda); background: #fff; border-radius: 8px; padding: 6px 10px; cursor: pointer; font: inherit; }
+  button:hover { border-color: var(--verde); color: var(--verde); }
+  ol { list-style: none; margin: 0; padding: 0; max-height: 420px; overflow: auto; font: 12px/1.5 ui-monospace, Consolas, monospace; }
+  li { padding: 2px 0; border-bottom: 1px dashed #eef1f3; word-break: break-word; }
+  li .h { color: var(--fraco); margin-right: 6px; }
+  li.falha, li.erro { color: var(--erro); font-weight: 600; }
+  li.sessao { color: var(--verde); }
+  .aviso { grid-column: 1 / -1; background: #fff8e6; border-color: #f0d48a; }
+</style>
+</head>
+<body>
+<header><h1>DMK ACS · Laboratório TR-069</h1>
+  <span>dados fictícios · <a href="http://127.0.0.1:17580/" target="_blank" rel="noopener">painel (simulação do Prisma)</a> · <a href="http://127.0.0.1:7570/" target="_blank" rel="noopener">GenieACS técnico</a></span></header>
+<main id="lista"><section class="aviso">Carregando roteadores simulados…</section></main>
+<script>
+  const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  async function acao(i, a) { await fetch(`/api/cpes/${i}/${a}`, { method: 'POST' }); setTimeout(carregar, 800); }
+  async function carregar() {
+    const cpes = await (await fetch('/api/cpes')).json();
+    document.getElementById('lista').innerHTML = cpes.map((c, i) => `<section>
+      <h2>${esc(c.nome)}</h2>
+      <div class="sub">serial ${esc(c.serial)} · ACS ${esc(c.acs)} · última sessão ${esc(c.ultimaSessao ? new Date(c.ultimaSessao).toLocaleTimeString('pt-BR') : '—')}${c.ligado ? '' : ' · <b>reiniciando</b>'}</div>
+      <div class="acoes"><button onclick="acao(${i},'inform')">Forçar inform</button><button onclick="acao(${i},'reiniciar')">Ligar de novo (BOOT)</button></div>
+      <ol>${c.log.slice().reverse().map((l) => `<li class="${l.tipo}"><span class="h">${new Date(l.quando).toLocaleTimeString('pt-BR')}</span>${esc(l.texto)}</li>`).join('')}</ol>
+    </section>`).join('');
+  }
+  carregar(); setInterval(carregar, 3000);
+</script>
+</body>
+</html>
