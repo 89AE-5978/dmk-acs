@@ -232,8 +232,11 @@ function abrirJanela({ icone = 'roteador', titulo, sub = '', tamanho = '', abas 
     janela.irPara = (id) => {
       for (const [k, a] of Object.entries(janela.abas)) a.botao.classList.toggle('ativa', k === id);
       janela.abaAtual = id;
-      corpoEl.replaceChildren();
-      janela.abas[id].desenhar(corpoEl, janela);
+      // Quadro novo por aba: o que outra aba ainda estiver carregando (ex.: lista de aparelhos) termina
+      // num quadro que já saiu da tela, em vez de aparecer por cima da aba escolhida.
+      const quadro = el('<div class="aba-conteudo"></div>');
+      corpoEl.replaceChildren(quadro);
+      janela.abas[id].desenhar(quadro, janela);
     };
   }
   document.body.append(f);

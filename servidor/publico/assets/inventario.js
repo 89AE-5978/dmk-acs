@@ -78,7 +78,7 @@
     const aba = (desenho) => async (corpo) => {
       corpo.innerHTML = carregandoHtml('Lendo o inventário…');
       const redesenhar = () => { corpo.innerHTML = ''; desenho(corpo, dados); rodapePadrao(redesenhar); };
-      try { await obter(); redesenhar(); } catch (e) { corpo.innerHTML = ''; tratarErro(e); }
+      try { await obter(); if (corpo.isConnected) redesenhar(); } catch (e) { if (corpo.isConnected) { corpo.innerHTML = ''; tratarErro(e); } }
     };
     function aviso(d) {
       const p = d.coleta && d.coleta.pendente;

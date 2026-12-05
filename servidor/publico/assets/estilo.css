@@ -208,6 +208,10 @@ td.num, th.num { text-align: right; }
   border-radius: 14px; box-shadow: var(--sombra-forte); overflow: hidden; border: 1px solid var(--linha);
 }
 .modal.medio { width: min(600px, 100%); }
+/* Ficha do roteador: sempre grande (não encolhe com pouco conteúdo); as abas quebram em linhas */
+.modal.ficha { width: min(1100px, 100%); height: min(780px, 100%); max-height: none; }
+.modal.ficha .abas { flex-wrap: wrap; row-gap: 2px; overflow-x: visible; }
+.aba-conteudo { min-height: 100%; }
 .modal.pequeno { width: min(440px, 100%); }
 .modal-topo { flex: none; display: flex; align-items: center; gap: 10px; padding: 12px 12px 12px 16px; background: color-mix(in srgb, var(--marca) 5%, var(--painel)); border-bottom: 1px solid var(--linha); }
 .modal-topo .titulos { min-width: 0; flex: 1; }
@@ -432,6 +436,7 @@ html[data-theme="dark"] a.btn.primario { color: #062018; }
 .redes-topo { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 10px; }
 .redes-topo > div { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .redes-topo small { font-size: 12px; }
+.redes-topo > .redes-topo-botoes { flex-direction: row; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
 .tabela-redes { display: flex; flex-direction: column; border: 1px solid var(--linha); border-radius: var(--raio); overflow: hidden; margin-bottom: 14px; }
 .rede-linha { display: grid; grid-template-columns: auto 64px minmax(0, 1fr) auto; grid-template-areas: "cb id nome selo" "cb id campos campos"; align-items: center; gap: 2px 10px; padding: 9px 12px; border-top: 1px solid var(--linha); cursor: pointer; }
 .rede-linha:first-child { border-top: 0; }
