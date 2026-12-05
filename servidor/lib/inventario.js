@@ -53,10 +53,13 @@ function criarLeitor(doc, agora) {
       return { v: n._value, sit: velho ? 'desatualizado' : 'ok', origem: caminho, lidoEm };
     }
     if (n && typeof n === 'object') return { v: null, sit: 'nao-coletado', origem: caminho, lidoEm: '' };
-    // Parâmetro ausente: se o objeto pai já foi LISTADO pelo ACS (GetParameterNames: _object + _timestamp),
-    // o equipamento não tem esse parâmetro. Objeto que só tem o que veio no Inform ainda não foi listado.
-    const pai = no(caminho.slice(0, caminho.lastIndexOf('.')));
-    const listado = !!pai && typeof pai === 'object' && pai._object === true && !!pai._timestamp;
+    // Ausente: sobe até o objeto mais próximo que existe. Se ele já foi LISTADO pelo ACS (GetParameterNames:
+    // _object + _timestamp) e não tem o filho, o equipamento não tem esse dado. Objeto que só tem o que veio
+    // no Inform (ou que ninguém listou ainda) = ainda não coletado.
+    const partes = caminho.split('.');
+    let k = partes.length - 1, anc = null;
+    while (k > 0 && !(anc = no(partes.slice(0, k).join('.')))) k--;
+    const listado = !!anc && typeof anc === 'object' && anc._object === true && !!anc._timestamp;
     return { v: null, sit: listado ? 'nao-informado' : 'nao-coletado', origem: '', lidoEm: '' };
   }
   /** Primeiro parâmetro do objeto (filho direto) cujo NOME casa com a expressão (específicos de fabricante). */
@@ -185,8 +188,8 @@ function lanTr098(L) {
     return { caminho: p, nome: L.ler(`${p}.Name`), estado: L.ler(`${p}.Status`), habilitada: L.ler(`${p}.Enable`), mac: L.ler(`${p}.MACAddress`), velocidade: L.ler(`${p}.MaxBitRate`), duplex: L.ler(`${p}.DuplexMode`), contadores: contadoresDe(L, p) };
   });
   return {
-    ip: ipIf ? L.ler(`${h}.IPInterface.${ipIf}.IPInterfaceIPAddress`) : faltando(temObjeto(L, h) ? 'nao-informado' : 'nao-coletado'),
-    mascara: ipIf ? L.ler(`${h}.IPInterface.${ipIf}.IPInterfaceSubnetMask`) : faltando(temObjeto(L, h) ? 'nao-informado' : 'nao-coletado'),
+    ip: L.ler(`${h}.IPInterface.${ipIf || 1}.IPInterfaceIPAddress`),
+    mascara: L.ler(`${h}.IPInterface.${ipIf || 1}.IPInterfaceSubnetMask`),
     dhcp: { habilitado: L.ler(`${h}.DHCPServerEnable`), inicio: L.ler(`${h}.MinAddress`), fim: L.ler(`${h}.MaxAddress`), dns: L.ler(`${h}.DNSServers`), gateway: L.ler(`${h}.IPRouters`) },
     portas, aparelhos: L.ler(`${base}.Hosts.HostNumberOfEntries`),
   };

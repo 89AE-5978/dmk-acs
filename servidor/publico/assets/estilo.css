@@ -456,3 +456,23 @@ html[data-theme="dark"] a.btn.primario { color: #062018; }
 @media (max-width: 640px) {
   .rede-linha { grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: "cb nome selo" "cb id id" "cb campos campos"; }
 }
+
+/* ---------------------------------------------------------------- inventário do roteador (somente leitura) */
+.inv-valor { white-space: normal !important; overflow-wrap: anywhere; }
+.inv-valor small { font-weight: 400; }
+.inv-velho { color: var(--aviso); font-weight: 500; }
+.inv-aviso { margin-bottom: 12px; }
+.inv-estados { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.inv-estado { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; padding: 10px 12px; border: 1px solid var(--linha); border-radius: 8px; min-width: 0; }
+.inv-estado small { font-size: 12px; line-height: 1.4; }
+.selo.inv-neutro { color: var(--suave); background: var(--hover); }
+.inv-indicios { margin: 4px 0 0; padding-left: 18px; font-size: 12.5px; color: var(--suave); }
+.inv-indicios li { margin: 2px 0; }
+.inv-coleta { margin-top: 12px; font-size: 12.5px; }
+.inv-seletor { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; flex-wrap: wrap; }
+.inv-seletor .seletor { max-width: 100%; }
+.inv-camadas { font-size: 12px; overflow-wrap: anywhere; color: var(--suave); }
+.inv-tabela td { vertical-align: top; overflow-wrap: anywhere; }
+.linha-clicavel { cursor: pointer; }
+.linha-clicavel:hover, .linha-clicavel:focus-visible { background: var(--hover); }
+@media (max-width: 720px) { .inv-estados { grid-template-columns: minmax(0, 1fr); } }

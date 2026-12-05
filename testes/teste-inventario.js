@@ -212,12 +212,12 @@ for (const [nome, script] of Object.entries(G.PROVISIONS)) {
     // Custo pelo número de pedidos (determinístico). O tempo real é medido no GenieACS do laboratório:
     // aqui o declare imitado domina o tempo e a máquina pode estar ocupada (o atualizador da VPS roda este teste).
     vm.runInNewContext(script, { declare, Date: { now: () => 1 } });
-    assert.ok(pedidos.length < 600, `${nome} ${raiz}: ${pedidos.length} declarações por execução`);
+    assert.ok(pedidos.length < 150, `${nome} ${raiz}: ${pedidos.length} declarações por execução (uma por nome, não por instância)`);
     const lidos = pedidos.filter(([, q]) => q && 'value' in q).map(([c]) => c);
     assert.ok(!lidos.some((c) => /Password|KeyPassphrase|PreSharedKey/i.test(c)), `${nome} ${raiz}: nunca lê valor de credencial`);
     assert.ok(!pedidos.some(([c]) => c.split('.')[0] !== raiz && c !== 'InternetGatewayDevice.DeviceInfo.SoftwareVersion'), `${nome} ${raiz}: só a árvore do modelo`);
     assert.ok(!pedidos.some(([, , x]) => x), 'nada é gravado');
-    if (nome === 'dmk-inv-wan' && raiz === 'InternetGatewayDevice') assert.ok(lidos.includes(`${W}.1.X_ZTE-COM_WANGponLinkConfig.VLANIDMark`) && lidos.includes(`${W}.1.WANPPPConnection.1.X_ZTE-COM_ServiceList`), 'VLAN e serviços do fabricante entram');
+    if (nome === 'dmk-inv-wan' && raiz === 'InternetGatewayDevice') assert.ok(lidos.includes('InternetGatewayDevice.WANDevice.*.WANConnectionDevice.*.X_ZTE-COM_WANGponLinkConfig.VLANIDMark') && lidos.includes('InternetGatewayDevice.WANDevice.*.WANConnectionDevice.*.WANPPPConnection.*.X_ZTE-COM_ServiceList'), 'VLAN e serviços do fabricante entram');
   }
 }
 console.log('ok  coleta: rápida, só leitura, só a árvore do modelo, nunca credenciais');

@@ -130,10 +130,18 @@
     return b;
   }
 
+  // Inventário do roteador (somente leitura), com os dados de gerência que só o administrador vê
+  function abrirInventario(r) {
+    if (!r) return;
+    const inv = DMK.inventario.criar({ url: `../api/central/roteadores/${encodeURIComponent(r.id)}/inventario`, rodape: () => k.rodape, tratarErro });
+    const k = abrirJanela({ icone: 'roteador', titulo: r.cliente || r.pppoe || r.serial, sub: `${r.fabricante || ''} ${r.modelo || ''} · ${r.online ? 'online' : 'offline'}`, abas: inv.abas, rodape: ' ' });
+    k.irPara('inv-resumo');
+  }
+
   function miniLista(rs, vazio) {
     if (!rs.length) return vazioHtml(vazio[0], vazio[1]);
     return `<div class="mini-lista"><table><thead><tr><th>Cliente / PPPoE</th><th>Roteador</th><th>Wi-Fi</th><th>Situação</th></tr></thead><tbody>
-      ${rs.map((r) => `<tr><td>${esc(r.cliente || r.pppoe || '—')}</td><td>${esc(r.modelo)} <span class="mono fraco">${esc(r.serial)}</span></td><td>${esc(r.ssid || '—')}</td><td><span class="selo ${r.online ? 'ok' : 'desl'}">${r.online ? 'Online' : 'Offline'}</span></td></tr>`).join('')}
+      ${rs.map((r) => `<tr class="linha-clicavel" data-roteador="${esc(r.id)}" tabindex="0" title="Ver o inventário do roteador"><td>${esc(r.cliente || r.pppoe || '—')}</td><td>${esc(r.modelo)} <span class="mono fraco">${esc(r.serial)}</span></td><td>${esc(r.ssid || '—')}</td><td><span class="selo ${r.online ? 'ok' : 'desl'}">${r.online ? 'Online' : 'Offline'}</span></td></tr>`).join('')}
       </tbody></table></div>`;
   }
 
@@ -183,7 +191,15 @@
     async function roteadores(corpo) {
       j.rodape.innerHTML = '';
       corpo.innerHTML = DMK.carregandoHtml();
-      try { corpo.innerHTML = `<p class="fraco">Somente leitura: quem troca Wi-Fi e reinicia é o provedor, no módulo dele.</p>${miniLista(await api('GET', `../api/central/provedores/${p.id}/roteadores`), ['Nenhum roteador ainda', 'Quando os roteadores apontarem para o endereço do provedor, aparecem aqui.'])}`; } catch (e) { corpo.innerHTML = ''; tratarErro(e); }
+      try {
+        const rs = await api('GET', `../api/central/provedores/${p.id}/roteadores`);
+        corpo.innerHTML = `<p class="fraco">Somente leitura: quem troca Wi-Fi e reinicia é o provedor, no módulo dele. Clique num roteador para ver o inventário.</p>${miniLista(rs, ['Nenhum roteador ainda', 'Quando os roteadores apontarem para o endereço do provedor, aparecem aqui.'])}`;
+        for (const tr of corpo.querySelectorAll('[data-roteador]')) {
+          const abrir = () => abrirInventario(rs.find((x) => x.id === tr.dataset.roteador));
+          tr.addEventListener('click', abrir);
+          tr.addEventListener('keydown', (e) => { if (e.key === 'Enter') abrir(); });
+        }
+      } catch (e) { corpo.innerHTML = ''; tratarErro(e); }
     }
     j.irPara('dados');
   }

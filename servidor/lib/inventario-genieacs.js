@@ -27,22 +27,23 @@ const raiz = declare("InternetGatewayDevice.DeviceInfo.SoftwareVersion", {path: 
 const PROIBIDO = /(pass|secret|psk|key|token|wep|credential)/i;
 const DINAMICO = /(Status|UpTime|Uptime|ExternalIPAddress|IPAddress|SubnetMask|Gateway|DNSServer|RemoteIPAddress|LocalIPAddress|IPRouters|CurrentLocalTime|LastConnectionError|BitRate|LeaseTimeRemaining|Prefix|NumberOfEntries|TotalAssociations|Channel|LastChange|Bytes|Packets|Errors|Discard)/;
 // Le os parametros (nao os objetos) do objeto cujo nome casa com o filtro. Objeto pode ter curinga.
-function coletar(objeto, filtro, max) {
-  let n = 0;
+// UMA declaracao por NOME (vale para todas as instancias): o GenieACS da 50 ms por script, e uma
+// declaracao por parametro (instancias x campos) estoura esse limite em roteador com varias WANs.
+function nomesDe(objeto, filtro) {
+  const nomes = {};
   for (const p of declare(objeto + ".*", {path: estatico, object: estatico})) {
-    if (p.object || n >= (max || 120)) continue;
+    if (p.object) continue;
     const nome = p.path.slice(p.path.lastIndexOf(".") + 1);
-    if (PROIBIDO.test(nome) || !filtro.test(nome)) continue;
-    declare(p.path, {value: DINAMICO.test(nome) ? dinamico : estatico});
-    n++;
+    if (!PROIBIDO.test(nome) && filtro.test(nome)) nomes[nome] = 1;
   }
+  return Object.keys(nomes);
+}
+function coletar(objeto, filtro) {
+  for (const nome of nomesDe(objeto, filtro)) declare(objeto + "." + nome, {value: DINAMICO.test(nome) ? dinamico : estatico});
 }
 // Contadores (Stats): todos numericos, renovados com os dinamicos
 function contadores(objeto) {
-  for (const p of declare(objeto + ".Stats.*", {path: estatico})) {
-    const nome = p.path.slice(p.path.lastIndexOf(".") + 1);
-    if (/(Bytes|Packets|Errors|Discard)/.test(nome)) declare(p.path, {value: dinamico});
-  }
+  for (const nome of nomesDe(objeto + ".Stats", /(Bytes|Packets|Errors|Discard)/)) declare(objeto + ".Stats." + nome, {value: dinamico});
 }
 `;
 
@@ -88,9 +89,9 @@ coletar(raiz + ".ManagementServer", ${re(F.gerencia)});
 if (raiz === "InternetGatewayDevice") {
   coletar("InternetGatewayDevice.Layer3Forwarding", /^(DefaultConnectionService)$/);
 } else {
-  coletar("Device.Routing.Router.*.IPv4Forwarding.*", ${re(F.rota4)}, 40);
-  coletar("Device.Routing.Router.*.IPv6Forwarding.*", ${re(F.rota6)}, 40);
-  coletar("Device.DNS.Client.Server.*", ${re(F.dnsServidor)}, 40);
+  coletar("Device.Routing.Router.*.IPv4Forwarding.*", ${re(F.rota4)});
+  coletar("Device.Routing.Router.*.IPv6Forwarding.*", ${re(F.rota6)});
+  coletar("Device.DNS.Client.Server.*", ${re(F.dnsServidor)});
 }
 `,
   // Todas as conexões WAN e as camadas abaixo delas (link, VLAN, porta física), com contadores
@@ -101,31 +102,33 @@ if (raiz === "InternetGatewayDevice") {
   coletar(wd + ".WANEthernetInterfaceConfig", ${re(F.wanLink)});
   contadores(wd + ".WANEthernetInterfaceConfig");
   // Objetos de enlace dos fabricantes por conexao (VLAN em GPON/EPON), ex.: X_..._WANGponLinkConfig
+  const enlaces = {};
   for (const o of declare(wd + ".WANConnectionDevice.*.*", {path: estatico, object: estatico})) {
-    if (o.object && /LinkConfig$/.test(o.path)) coletar(o.path, ${re(F.wanLink)}, 30);
+    if (o.object && /LinkConfig$/.test(o.path)) enlaces[o.path.slice(o.path.lastIndexOf(".") + 1)] = 1;
   }
+  for (const nome of Object.keys(enlaces)) coletar(wd + ".WANConnectionDevice.*." + nome, ${re(F.wanLink)});
   for (const tipo of ["WANIPConnection", "WANPPPConnection"]) {
     const c = wd + ".WANConnectionDevice.*." + tipo + ".*";
     coletar(c, ${re(F.wanConexao)});
     contadores(c);
   }
 } else {
-  coletar("Device.IP.Interface.*", ${re(F.ipInterface)}, 200);
-  coletar("Device.IP.Interface.*.IPv4Address.*", ${re(F.ipv4)}, 100);
-  coletar("Device.IP.Interface.*.IPv6Address.*", ${re(F.ipv6)}, 100);
-  coletar("Device.IP.Interface.*.IPv6Prefix.*", ${re(F.ipv6)}, 100);
+  coletar("Device.IP.Interface.*", ${re(F.ipInterface)});
+  coletar("Device.IP.Interface.*.IPv4Address.*", ${re(F.ipv4)});
+  coletar("Device.IP.Interface.*.IPv6Address.*", ${re(F.ipv6)});
+  coletar("Device.IP.Interface.*.IPv6Prefix.*", ${re(F.ipv6)});
   contadores("Device.IP.Interface.*");
   coletar("Device.PPP.Interface.*", ${re(F.ppp)});
   coletar("Device.PPP.Interface.*.IPCP", ${re(F.pppIpcp)});
   coletar("Device.PPP.Interface.*.IPv6CP", ${re(F.pppIpcp)});
   coletar("Device.PPP.Interface.*.PPPoE", ${re(F.pppoe)});
-  coletar("Device.Ethernet.Interface.*", ${re(F.ethernet)}, 200);
+  coletar("Device.Ethernet.Interface.*", ${re(F.ethernet)});
   contadores("Device.Ethernet.Interface.*");
-  coletar("Device.Ethernet.Link.*", ${re(F.ethernet)}, 200);
-  coletar("Device.Ethernet.VLANTermination.*", ${re(F.vlanTerm)}, 200);
-  coletar("Device.Optical.Interface.*", ${re(F.optico)}, 40);
-  coletar("Device.DHCPv4.Client.*", ${re(F.dhcpCliente)}, 60);
-  coletar("Device.Bridging.Bridge.*.Port.*", ${re(F.ponte)}, 200);
+  coletar("Device.Ethernet.Link.*", ${re(F.ethernet)});
+  coletar("Device.Ethernet.VLANTermination.*", ${re(F.vlanTerm)});
+  coletar("Device.Optical.Interface.*", ${re(F.optico)});
+  coletar("Device.DHCPv4.Client.*", ${re(F.dhcpCliente)});
+  coletar("Device.Bridging.Bridge.*.Port.*", ${re(F.ponte)});
 }
 `,
   // Rede local (endereço, DHCP, portas) e as redes Wi-Fi (somente leitura: a edição é outra tela)
@@ -139,12 +142,12 @@ if (raiz === "InternetGatewayDevice") {
   coletar(ld + ".Hosts", ${re(F.hosts)});
   coletar(ld + ".WLANConfiguration.*", ${re(F.wlan98)});
 } else {
-  coletar("Device.DHCPv4.Server.Pool.*", ${re(F.dhcpPool)}, 60);
+  coletar("Device.DHCPv4.Server.Pool.*", ${re(F.dhcpPool)});
   coletar("Device.Hosts", ${re(F.hosts)});
-  coletar("Device.WiFi.Radio.*", ${re(F.radio)}, 60);
-  coletar("Device.WiFi.SSID.*", ${re(F.ssid181)}, 120);
+  coletar("Device.WiFi.Radio.*", ${re(F.radio)});
+  coletar("Device.WiFi.SSID.*", ${re(F.ssid181)});
   contadores("Device.WiFi.SSID.*");
-  coletar("Device.WiFi.AccessPoint.*", ${re(F.ap181)}, 120);
+  coletar("Device.WiFi.AccessPoint.*", ${re(F.ap181)});
 }
 `,
 };

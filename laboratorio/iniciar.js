@@ -87,8 +87,8 @@ function iniciarProcesso(nome, arquivo, env) {
   const B = { Authorization: `Bearer ${segredo}` };
   await pedir('PUT', `${painel}/api/integracao/provedores/starnet`, { nome: 'Starnet Fibra (fictício)', enderecoAcs: `http://127.0.0.1:${PORTAS.cwmp}/starnet` }, B);
   await pedir('PUT', `${painel}/api/integracao/provedores/exemplo`, { nome: 'Provedor Exemplo (fictício)', enderecoAcs: `http://127.0.0.1:${PORTAS.cwmp}/exemplo` }, B);
-  await pedir('PUT', `${painel}/api/integracao/provedores/starnet/clientes`, { clientes: { 'starnet.carlos': 'CARLOS ALBERTO TESTE', 'starnet.joao': 'JOÃO DA SILVA TESTE' } }, B);
-  await pedir('PUT', `${painel}/api/integracao/provedores/exemplo/clientes`, { clientes: { 'exemplo.ana': 'ANA PAULA TESTE' } }, B);
+  await pedir('PUT', `${painel}/api/integracao/provedores/starnet/clientes`, { clientes: { 'starnet.carlos': 'CARLOS ALBERTO TESTE', 'starnet.joao': 'JOÃO DA SILVA TESTE', 'starnet.maria': 'MARIA DE SOUZA TESTE' } }, B);
+  await pedir('PUT', `${painel}/api/integracao/provedores/exemplo/clientes`, { clientes: { 'exemplo.ana': 'ANA PAULA TESTE', 'exemplo.bia': 'BEATRIZ LIMA TESTE' } }, B);
 
   // 5) Roteadores simulados
   const semRegras = process.env.LAB_SEM_REGRAS === '1';
@@ -97,6 +97,8 @@ function iniciarProcesso(nome, arquivo, env) {
     [perfis.w4300f({ acs: acs('starnet') }), 17001],
     [perfis.huawei({ acs: acs('starnet') }), 17002],
     [perfis.tr181({ acs: acs('exemplo') }), 17003],
+    [perfis.zteH199a({ acs: acs('starnet') }), 17004],
+    [perfis.tr181Completo({ acs: acs('exemplo') }), 17005],
   ];
   const cpes = lista.map(([perfil, porta]) => {
     if (semRegras) delete perfil.regras;

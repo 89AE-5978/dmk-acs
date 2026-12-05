@@ -75,6 +75,8 @@
 
   // ------------------------------------------------------------ ficha do roteador
   function abrirFicha(r) {
+    // Inventário (somente leitura): Resumo, Internet/WAN, Equipamento, LAN e Diagnóstico
+    const inv = DMK.inventario.criar({ url: `../api/provedor/roteadores/${encodeURIComponent(r.id)}/inventario`, rodape: () => j.rodape, botoes: () => [botaoReiniciar()], tratarErro });
     const j = abrirJanela({
       icone: 'roteador', titulo: r.cliente || r.pppoe || r.serial,
       sub: `${r.modelo} · ${r.online ? 'online' : 'offline'} · último contato ${haQuanto(r.ultimoContato)}`,
@@ -82,6 +84,7 @@
         { id: 'wifi', rotulo: 'Wi-Fi', icone: 'wifi', desenhar: desenharWifi },
         { id: 'canal', rotulo: 'Canal', icone: 'canal', desenhar: (corpo) => DMK.desenharCanal(corpo, j.rodape, r, `../api/provedor/roteadores/${encodeURIComponent(r.id)}/canal`, carregar) },
         { id: 'aparelhos', rotulo: 'Aparelhos', icone: 'aparelho', desenhar: (corpo) => DMK.desenharAparelhos(corpo, j.rodape, `../api/provedor/roteadores/${encodeURIComponent(r.id)}/aparelhos`) },
+        ...inv.abas,
         { id: 'roteador', rotulo: 'Roteador', icone: 'chip', desenhar: desenharRoteador },
       ],
       rodape: ' ',
