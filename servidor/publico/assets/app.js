@@ -1,7 +1,7 @@
 /* DMK Wi-Fi - app do cliente avulso: entra com usuário e senha, troca nome/senha do Wi-Fi e reinicia. */
 'use strict';
 (() => {
-  const { $, esc, el, ic, Tema, avisar, api, haQuanto, abrirJanela, confirmar, campo, erroNoCampo, botaoCarregando, vazioHtml } = window.DMK;
+  const { $, esc, el, ic, Tema, avisar, api, haQuanto, dataHora, carregandoHtml, abrirJanela, confirmar, campo, erroNoCampo, botaoCarregando, vazioHtml } = window.DMK;
   DMK.iconesDaPagina();
   Tema.iniciar($('[data-tema]'));
   const conteudo = $('[data-conteudo]');
@@ -88,6 +88,84 @@
     if (eu.trocarSenha) trocarSenha(true);
   }
 
+  // Quanto tempo ligado, a partir da hora em que ligou: "3 dias e 4 h", "5 h 20 min", "12 min"
+  function tempoLigado(desde) {
+    if (!desde) return '';
+    let s = Math.max(0, (Date.now() - new Date(desde).getTime()) / 1000);
+    const d = Math.floor(s / 86400); s -= d * 86400;
+    const h = Math.floor(s / 3600); s -= h * 3600;
+    const m = Math.floor(s / 60);
+    if (d) return `${d} ${d === 1 ? 'dia' : 'dias'}${h ? ` e ${h} h` : ''}`;
+    if (h) return `${h} h${m ? ` ${m} min` : ''}`;
+    return `${m} min`;
+  }
+  const textoCanal = (c) => (!c ? '' : c.auto ? `Automático${c.canal ? ` (canal ${c.canal})` : ''}` : `Canal ${c.canal || '—'}`);
+
+  // Aparelhos: lidos do roteador quando o app abre (e no botão), guardados para os redesenhos a cada 30 s
+  const aparelhos = new Map();   // id do roteador -> { carregando, x, erro, filtro }
+  function tipoAparelho(a) {
+    const n = (a.nome || '').toLowerCase();
+    if (!a.wifi) return { ico: 'cabo', rot: 'Cabo' };
+    if (/tv|roku|chromecast|fire|smart|lg|samsung-tv|bravia/.test(n)) return { ico: 'roteador', rot: 'TV / streaming' };
+    if (/note|laptop|desktop|pc|macbook|windows|dell|lenovo|acer|asus/.test(n)) return { ico: 'chip', rot: 'Computador' };
+    return { ico: 'aparelho', rot: 'Celular / outro' };
+  }
+  async function lerAparelhos(r, forcar = false) {
+    const st = aparelhos.get(r.id) || { filtro: 'todos' };
+    if (st.carregando || (st.x && !forcar)) return;
+    st.carregando = true; st.erro = '';
+    aparelhos.set(r.id, st);
+    desenharAparelhosDe(r);
+    try { st.x = await api('POST', `../api/app/roteadores/${encodeURIComponent(r.id)}/aparelhos`); }
+    catch (e) { st.erro = e.message; }
+    st.carregando = false;
+    desenharAparelhosDe(r);
+  }
+  function desenharAparelhosDe(r) {
+    const caixa = conteudo.querySelector(`[data-aparelhos-de="${CSS.escape(r.id)}"]`);
+    if (!caixa) return;
+    const st = aparelhos.get(r.id) || { filtro: 'todos' };
+    const corpo = caixa.querySelector('.ap-corpo');
+    const botao = caixa.querySelector('[data-ler]');
+    botao.disabled = !!st.carregando;
+    botao.classList.toggle('girando', !!st.carregando);
+    corpo.innerHTML = '';
+    if (st.carregando && !st.x) { corpo.innerHTML = carregandoHtml('Perguntando ao roteador quem está conectado…'); return; }
+    if (st.erro && !st.x) { corpo.append(el(vazioHtml('Não deu para ler agora', st.erro))); return; }
+    if (!st.x) return;
+    const x = st.x;
+    if (x.situacao !== 'aplicado') corpo.append(el(`<div class="aviso-caixa">${ic('relogio')}<span>O roteador não respondeu agora. ${x.lidoEm ? `Mostrando a última leitura (${esc(dataHora(x.lidoEm))}).` : 'A lista chega no próximo contato dele (até 5 minutos).'}</span></div>`));
+    const lista = x.aparelhos;
+    const conta = { todos: lista.length, wifi: lista.filter((a) => a.wifi).length, cabo: lista.filter((a) => !a.wifi).length };
+    const g24 = lista.filter((a) => a.conexao === 'Wi-Fi 2,4 GHz').length, g5 = lista.filter((a) => a.conexao === 'Wi-Fi 5 GHz').length;
+    // Faixa só quando o roteador informa (senão "no Wi-Fi")
+    const blocos = [[conta.todos, conta.todos === 1 ? 'aparelho' : 'aparelhos']];
+    if (g24 || g5) blocos.push([g24, 'Wi-Fi 2,4 GHz'], [g5, 'Wi-Fi 5 GHz']); else blocos.push([conta.wifi, 'no Wi-Fi']);
+    blocos.push([conta.cabo, 'no cabo']);
+    corpo.append(el(`<div class="ap-resumo blocos-${blocos.length}">${blocos.map(([n, t]) => `<div><strong>${n}</strong><small>${t}</small></div>`).join('')}</div>`));
+    if (!lista.length) { corpo.append(el(vazioHtml('Nenhum aparelho conectado', 'O roteador não informou nenhum aparelho ligado a ele agora.'))); return; }
+    const filtros = el('<div class="ap-filtros" role="tablist"></div>');
+    for (const [k, rot] of [['todos', 'Todos'], ['wifi', 'Wi-Fi'], ['cabo', 'Cabo']]) {
+      const b = el(`<button type="button" role="tab" class="${st.filtro === k ? 'ativo' : ''}">${rot} <span>${conta[k]}</span></button>`);
+      b.addEventListener('click', () => { st.filtro = k; desenharAparelhosDe(r); });
+      filtros.append(b);
+    }
+    corpo.append(filtros);
+    const ul = el('<ul class="lista-aparelhos app-aparelhos"></ul>');
+    for (const a of lista.filter((y) => st.filtro === 'todos' || (st.filtro === 'wifi' ? y.wifi : !y.wifi))) {
+      const t = tipoAparelho(a);
+      const li = el(`<li><span class="ico-aparelho ${a.wifi ? '' : 'cabo'}">${ic(t.ico)}</span>
+        <div class="ap-nome"><strong></strong><small class="mono"></small></div>
+        <span class="chip-conexao ${a.wifi ? '' : 'cabo'}"></span></li>`);
+      li.querySelector('strong').textContent = a.nome || 'Aparelho sem nome';
+      li.querySelector('small').textContent = [a.ip, a.mac].filter(Boolean).join(' · ');
+      li.querySelector('.chip-conexao').textContent = a.conexao;
+      ul.append(li);
+    }
+    corpo.append(ul);
+    if (x.lidoEm) corpo.append(el(`<p class="fraco pequeno">Lido ${esc(haQuanto(x.lidoEm))}.</p>`));
+  }
+
   function desenhar() {
     conteudo.innerHTML = '';
     if (!eu.roteadores.length) {
@@ -95,31 +173,72 @@
       return;
     }
     for (const r of eu.roteadores) {
+      const painel = el('<div class="painel-app"><div class="coluna-app"></div><div class="coluna-app"></div></div>');
+      const [esq, dir] = painel.children;
+      const doisNomes = r.ssid24 && r.ssid5 && r.ssid24 !== r.ssid5;
       const c = el(`<section class="cartao-roteador ${r.online ? 'on' : 'off'}">
         <div class="wifi-grande">${ic('wifi')}</div>
-        <small class="fraco">Nome do seu Wi-Fi</small>
-        <h2 class="reticencias"></h2>
+        <small class="fraco">${doisNomes ? 'Suas redes Wi-Fi' : 'Nome do seu Wi-Fi'}</small>
+        <div class="nomes-wifi"></div>
         <span class="selo ${r.online ? 'ok' : 'desl'}">${r.online ? 'Conectado' : 'Sem contato'} · ${esc(haQuanto(r.ultimoContato))}</span>
-        <p class="fraco reticencias">${esc(r.fabricante)} ${esc(r.modelo)}</p>
         <div class="acoes-roteador">
           <button type="button" class="btn primario" data-wifi>${ic('wifi')}<span>Wi-Fi</span></button>
           <button type="button" class="btn" data-aparelhos>${ic('aparelho')}<span>Aparelhos</span></button>
           <button type="button" class="btn" data-canal>${ic('canal')}<span>Canal</span></button>
           <button type="button" class="btn" data-reiniciar>${ic('reiniciar')}<span>Reiniciar</span></button>
         </div></section>`);
-      c.querySelector('h2').textContent = r.ssid || '—';
+      const nomes = c.querySelector('.nomes-wifi');
+      if (doisNomes) {
+        for (const [f, n] of [['2,4 GHz', r.ssid24], ['5 GHz', r.ssid5]]) {
+          const l = el('<div class="nome-faixa"><span class="faixa"></span><h2 class="reticencias"></h2></div>');
+          l.querySelector('.faixa').textContent = f; l.querySelector('h2').textContent = n;
+          nomes.append(l);
+        }
+      } else {
+        const h = el('<h2 class="reticencias"></h2>'); h.textContent = r.ssid || '—'; nomes.append(h);
+        if (r.ssid24 && r.ssid5) nomes.append(el('<span class="faixa">2,4 e 5 GHz com o mesmo nome</span>'));
+      }
       c.querySelector('[data-wifi]').addEventListener('click', () => trocarWifi(r));
       c.querySelector('[data-reiniciar]').addEventListener('click', () => reiniciar(r));
+      // Aparelhos: lista na própria tela (rola até ela e lê de novo)
       c.querySelector('[data-aparelhos]').addEventListener('click', () => {
-        const j = abrirJanela({ icone: 'aparelho', titulo: 'Aparelhos conectados', sub: 'Quem está usando a sua internet agora', tamanho: 'medio', rodape: ' ' });
-        DMK.desenharAparelhos(j.corpo, j.rodape, `../api/app/roteadores/${encodeURIComponent(r.id)}/aparelhos`);
+        conteudo.querySelector(`[data-aparelhos-de="${CSS.escape(r.id)}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        lerAparelhos(r, true);
       });
       c.querySelector('[data-canal]').addEventListener('click', () => {
         const j = abrirJanela({ icone: 'canal', titulo: 'Canal do Wi-Fi', sub: 'Para melhorar o sinal perto de outras redes', tamanho: 'pequeno', rodape: ' ' });
         DMK.desenharCanal(j.corpo, j.rodape, r, `../api/app/roteadores/${encodeURIComponent(r.id)}/canal`, () => { j.fechar(); carregar(); });
       });
-      conteudo.append(c);
+      // Seu roteador: os dados que ele informou
+      const info = el('<section class="cartao-app-info"><h3>Seu roteador</h3><div class="info-grade"></div></section>');
+      const itens = [
+        ['roteador', 'Modelo', `${r.fabricante || ''} ${r.modelo || ''}`.trim()],
+        [r.online ? 'online' : 'offline', 'Último contato', `${r.online ? 'Conectado' : 'Sem contato'} · ${haQuanto(r.ultimoContato)}`],
+        ['relogio', 'Ligado há', tempoLigado(r.ligadoDesde)],
+        ['ip', 'IP de internet', r.ip],
+        ['canal', 'Canal 2,4 GHz', textoCanal(r.canal24)],
+        ['canal', 'Canal 5 GHz', textoCanal(r.canal5)],
+        ['chip', 'Versão do sistema', r.versao],
+        ['etiqueta', 'Número de série', r.serial],
+      ].filter(([, , v]) => v);
+      for (const [i, rot, v] of itens) {
+        const d = el(`<div class="info-item">${ic(i)}<div><small></small><strong></strong></div></div>`);
+        d.querySelector('small').textContent = rot; d.querySelector('strong').textContent = v;
+        info.querySelector('.info-grade').append(d);
+      }
+      // Aparelhos conectados, na própria tela
+      const ap = el(`<section class="cartao-app-info cartao-aparelhos" data-aparelhos-de=""><div class="ap-topo"><h3>Aparelhos conectados</h3>
+        <button type="button" class="btn ico" data-ler title="Ler de novo">${ic('atualizar')}</button></div><div class="ap-corpo"></div></section>`);
+      ap.dataset.aparelhosDe = r.id;
+      ap.querySelector('[data-ler]').addEventListener('click', () => lerAparelhos(r, true));
+      esq.append(c, info);
+      dir.append(ap);
+      conteudo.append(painel);
+      desenharAparelhosDe(r);
+      if (r.online) lerAparelhos(r);
     }
+    // Redesenho a cada 30 s: sem repetir a animação de entrada
+    requestAnimationFrame(() => setTimeout(() => conteudo.classList.add('ja-desenhado'), 600));
     if (eu.roteadores.some((r) => !r.online)) conteudo.append(el(`<p class="fraco pequeno centro">Sem contato agora? O roteador pode estar desligado. O que você mudar é aplicado assim que ele voltar.</p>`));
   }
 

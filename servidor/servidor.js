@@ -126,6 +126,7 @@ const PROJECAO = [
   'VirtualParameters.dmk_pppoe', 'VirtualParameters.dmk_wifi_ssid',
   'VirtualParameters.dmk_wan_ip', 'VirtualParameters.dmk_wan_mac', 'VirtualParameters.dmk_canal_24', 'VirtualParameters.dmk_canal_5',
   'InternetGatewayDevice.DeviceInfo.SoftwareVersion', 'Device.DeviceInfo.SoftwareVersion',
+  'InternetGatewayDevice.DeviceInfo.UpTime', 'Device.DeviceInfo.UpTime',
   'InternetGatewayDevice.ManagementServer.ConnectionRequestURL', 'Device.ManagementServer.ConnectionRequestURL',
 ];
 
@@ -182,6 +183,16 @@ function macNormal(v) {
   return s.length === 12 && !/^0+$/.test(s) ? s.match(/../g).join(':') : '';
 }
 
+/** Quando o roteador ligou (UpTime lido + hora da leitura); '' sem o dado. */
+function ligadoDesde(doc) {
+  for (const raiz of ['InternetGatewayDevice', 'Device']) {
+    const n = doc[raiz] && doc[raiz].DeviceInfo && doc[raiz].DeviceInfo.UpTime;
+    const s = n && Number(n._value);
+    if (s > 0 && n._timestamp) return new Date(new Date(n._timestamp).getTime() - s * 1000).toISOString();
+  }
+  return '';
+}
+
 function paraTela(doc, clientes = {}, vinculos = {}) {
   const ultimo = doc._lastInform ? new Date(doc._lastInform) : null;
   const cr = valor(doc, 'InternetGatewayDevice.ManagementServer.ConnectionRequestURL') || valor(doc, 'Device.ManagementServer.ConnectionRequestURL');
@@ -205,6 +216,7 @@ function paraTela(doc, clientes = {}, vinculos = {}) {
     ip: wanIp || ip,   // IP de internet do roteador (WAN); sem ele, o IP de onde o roteador fala com o ACS
     canal24: lerCanal(valor(doc, 'VirtualParameters.dmk_canal_24')),
     canal5: lerCanal(valor(doc, 'VirtualParameters.dmk_canal_5')),
+    ligadoDesde: ligadoDesde(doc),
     ultimoContato: ultimo ? ultimo.toISOString() : '',
     online: !!ultimo && Date.now() - ultimo.getTime() < CFG.onlineMin * 60e3,
   };
@@ -216,17 +228,22 @@ function paraTela(doc, clientes = {}, vinculos = {}) {
  */
 async function comPrincipais(lista, dono) {
   if (!dono || !lista.length) return lista;
-  const todas = redesWifi.lerTodasPrincipais();
-  const marcados = lista.filter((r) => todas[r.id] && todas[r.id].dono === dono);
-  if (!marcados.length) return lista;
-  const campo = (r) => `${todas[r.id].r24 || todas[r.id].r5}.SSID`;
+  const marc = new Map();
+  for (const r of lista) { const m = redesWifi.marcacao(dono, r.id, r.modelo); if (m) marc.set(r.id, m); }
+  if (!marc.size) return lista;
+  const campos = new Set();
+  for (const m of marc.values()) for (const c of [m.r24, m.r5]) if (c) campos.add(`${c}.SSID`);
   try {
-    const docs = await nbi.dispositivos({ _id: { $in: marcados.map((r) => r.id) } }, ['_id', ...new Set(marcados.map(campo))]);
+    const docs = await nbi.dispositivos({ _id: { $in: [...marc.keys()] } }, ['_id', ...campos]);
     const porId = new Map(docs.map((d) => [d._id, d]));
-    for (const r of marcados) {
-      r.redesPrincipais = true;
-      const v = porId.has(r.id) ? valor(porId.get(r.id), campo(r)) : '';
-      if (v) r.ssid = v;
+    for (const r of lista) {
+      const m = marc.get(r.id);
+      if (!m) continue;
+      const d = porId.get(r.id);
+      r.redesPrincipais = m.origem;   // "roteador" ou "modelo"
+      r.ssid24 = m.r24 && d ? valor(d, `${m.r24}.SSID`) : '';
+      r.ssid5 = m.r5 && d ? valor(d, `${m.r5}.SSID`) : '';
+      if (r.ssid24 || r.ssid5) r.ssid = r.ssid24 || r.ssid5;
     }
   } catch (e) { log(`Redes principais: leitura dos nomes falhou: ${e.message}`); }
   return lista;
@@ -316,13 +333,13 @@ async function lerAparelhos(id) {
  * até a leitura confirmar. Sem marcação: como sempre (rede principal + as de mesmo nome).
  */
 async function trocarWifi(id, { ssid, senha }, { dono = '', por = '', padrao = null } = {}) {
-  if (dono && redesWifi.principais(dono, id)) {
+  if (dono) {
     try {
       const c = await redesWifi.alterar({ dono, por, id, pedido: { principais: true, nome: ssid, senha }, padraoNome: padrao });
       return c.estado === 'aguardando' ? 'na-fila' : 'aplicado';
     } catch (e) {
       if (e.nada) return 'aplicado';   // já estava assim
-      throw e;
+      if (!e.semPrincipais) throw e;   // sem marcação nem regra: segue o comportamento antigo
     }
   }
   const valores = [['VirtualParameters.dmk_wifi_ssid', ssid, 'xsd:string']];

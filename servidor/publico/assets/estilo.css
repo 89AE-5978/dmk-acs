@@ -368,6 +368,43 @@ h4.secao:first-child { margin-top: 0; }
 .wifi-grande svg.i { width: 46px; height: 46px; stroke-width: 2; }
 .cartao-roteador.off .wifi-grande { background: var(--perigo-suave); color: var(--perigo); }
 .cartao-roteador .linha-botoes { margin-top: 12px; }
+/* App: painel em duas colunas (celular: uma) */
+.painel-app { width: min(1040px, 100%); display: grid; grid-template-columns: minmax(0, 440px) minmax(0, 1fr); gap: 14px; align-items: start; }
+.coluna-app { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.painel-app .cartao-roteador { width: 100%; animation: subir .35s ease both; }
+.nomes-wifi { display: flex; flex-direction: column; align-items: center; gap: 6px; max-width: 100%; margin: 2px 0 4px; }
+.nome-faixa { display: flex; align-items: center; gap: 8px; max-width: 100%; }
+.nome-faixa h2 { font-size: 21px !important; }
+.nomes-wifi .faixa { font-size: 11px; font-weight: 700; letter-spacing: .02em; padding: 2px 7px; border-radius: 999px; color: var(--marca); background: var(--marca-suave); white-space: nowrap; }
+.cartao-app-info { background: var(--painel); border: 1px solid var(--linha); border-radius: 18px; box-shadow: var(--sombra); padding: 16px; min-width: 0; animation: subir .4s ease both; }
+.cartao-app-info h3 { margin: 0 0 12px; font-size: 15px; }
+.info-grade { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.info-item { display: flex; gap: 10px; align-items: center; padding: 10px; border-radius: 12px; background: color-mix(in srgb, var(--tinta) 3%, transparent); min-width: 0; }
+.info-item > svg { width: 18px; height: 18px; color: var(--marca); flex: none; }
+.info-item div { display: flex; flex-direction: column; min-width: 0; }
+.info-item small { font-size: 11.5px; color: var(--suave); }
+.info-item strong { font-size: 13.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cartao-aparelhos { min-height: 320px; }
+.ap-topo { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
+.ap-topo h3 { margin: 0; }
+.ap-topo .btn.girando svg { animation: girar 1s linear infinite; }
+.ap-resumo { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin-bottom: 12px; }
+.ap-resumo.blocos-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.ap-resumo div { display: flex; flex-direction: column; align-items: center; padding: 10px 4px; border-radius: 12px; background: var(--marca-suave); text-align: center; }
+.ap-resumo div:last-child { background: color-mix(in srgb, var(--tinta) 5%, transparent); }
+.ap-resumo strong { font-size: 20px; line-height: 1.1; }
+.ap-resumo small { font-size: 11px; color: var(--suave); }
+.ap-filtros { display: inline-flex; gap: 4px; padding: 3px; border-radius: 10px; background: color-mix(in srgb, var(--tinta) 5%, transparent); margin-bottom: 10px; }
+.ap-filtros button { border: 0; background: none; color: var(--suave); font: inherit; font-size: 13px; font-weight: 600; padding: 6px 12px; border-radius: 8px; cursor: pointer; transition: background .2s, color .2s; }
+.ap-filtros button span { opacity: .7; font-weight: 500; }
+.ap-filtros button.ativo { background: var(--painel); color: var(--tinta); box-shadow: 0 1px 3px rgb(0 0 0 / .12); }
+.app-aparelhos li { grid-template-columns: 34px minmax(0, 1fr) auto; animation: subir .3s ease both; }
+.chip-conexao.cabo { color: var(--suave); background: color-mix(in srgb, var(--tinta) 6%, transparent); }
+.ja-desenhado .cartao-roteador, .ja-desenhado .cartao-app-info, .ja-desenhado .app-aparelhos li { animation: none; }
+@keyframes subir { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+@media (max-width: 820px) { .painel-app { grid-template-columns: minmax(0, 1fr); } .cartao-aparelhos { min-height: 0; } }
+@media (max-width: 420px) { .info-item { padding: 8px; gap: 8px; } .info-item strong { font-size: 12.5px; } .ap-resumo strong { font-size: 17px; } }
+@media (max-width: 330px) { .info-grade { grid-template-columns: minmax(0, 1fr); } }
 
 @media (max-width: 1100px) {
   .barra .secoes .secao-btn span { display: none; }   /* tela menor: seções só com o ícone (nome no title) */
@@ -493,3 +530,5 @@ html[data-theme="dark"] a.btn.primario { color: #062018; }
 .tag-principal { display: inline-flex; align-items: center; gap: 4px; margin-top: 3px; font-size: 11.5px; font-weight: 600; color: var(--marca); }
 .tag-principal svg { width: 13px; height: 13px; }
 @media (max-width: 640px) { .principais-caixa { flex-wrap: wrap; } .principais-botoes { width: 100%; justify-content: flex-start; } }
+.rede-linha.sem-marca { grid-template-columns: 64px minmax(0, 1fr) auto; grid-template-areas: "id nome selo"; cursor: default; }
+.destaque-modelo { padding: 10px 12px; border-radius: var(--raio); background: var(--marca-suave); font-weight: 600; }

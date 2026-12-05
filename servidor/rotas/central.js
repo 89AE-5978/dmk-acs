@@ -13,7 +13,7 @@ const { avulsoPublico } = require('../lib/contas');
 module.exports = function rotasCentral(ctx) {
   const {
     rota, enviar, lerCorpo, exigirSessao, banco, contas, guarda, seg, sessoes, nbi, ipDe, log, CFG, VERSAO, estadoAcs, Erro400,
-    roteadoresDaChave, roteadorDaChave, validarWifi, trocarWifi, reiniciar, lerAgora, enderecoAvulso, chaveAvulso, chaveProvedor, lerSegredo, paraTela, PROJECAO, lerClientes, lerVinculos, gravarVinculos, validarCanal, trocarCanal, lerAparelhos, canalAtual,
+    roteadoresDaChave, roteadorDaChave, validarWifi, trocarWifi, reiniciar, lerAgora, enderecoAvulso, chaveAvulso, chaveProvedor, lerSegredo, paraTela, PROJECAO, lerClientes, lerVinculos, gravarVinculos, validarCanal, trocarCanal, lerAparelhos, canalAtual, redesWifi,
   } = ctx;
 
   const central = (req) => exigirSessao(req, 'central');
@@ -129,7 +129,58 @@ module.exports = function rotasCentral(ctx) {
   rota('GET', '/api/central/avulsos/([A-Z0-9]{6})/roteadores', async (req, res, m) => {
     central(req);
     if (!contas.avulso(m[1])) return enviar(res, 404, { erro: 'Cliente não encontrado.' });
-    enviar(res, 200, await roteadoresDaChave(chaveAvulso(m[1]), {}));
+    enviar(res, 200, await roteadoresDaChave(chaveAvulso(m[1]), {}, {}, `avulso:${m[1]}`));
+  });
+  // ---------------------------------------------------------- redes Wi-Fi do roteador avulso (principais e regra do modelo)
+  async function telaRedesAvulso(codigo, id) {
+    const x = await redesWifi.lerRedes(id);
+    return { ...x, comandos: await redesWifi.comandos(`avulso:${codigo}`, id), padrao: { ativo: false }, principais: redesWifi.marcacao(`avulso:${codigo}`, id, x.modeloRoteador) };
+  }
+  rota('GET', '/api/central/avulsos/([A-Z0-9]{6})/roteadores/([^/]+)/redes', async (req, res, m) => {
+    central(req);
+    const id = await roteadorDaChave(chaveAvulso(m[1]), decodeURIComponent(m[2]));
+    enviar(res, 200, await telaRedesAvulso(m[1], id));
+  });
+  rota('POST', '/api/central/avulsos/([A-Z0-9]{6})/roteadores/([^/]+)/redes/atualizar', async (req, res, m) => {
+    central(req);
+    const id = await roteadorDaChave(chaveAvulso(m[1]), decodeURIComponent(m[2]));
+    const situacao = await redesWifi.atualizar(id);
+    enviar(res, 200, { situacao, ...(await telaRedesAvulso(m[1], id)) });
+  });
+  // { r24, r5, modo5, sufixo5, paraModelo? }: paraModelo grava a regra para todos os avulsos do mesmo modelo.
+  // Nada é enviado ao roteador.
+  rota('PUT', '/api/central/avulsos/([A-Z0-9]{6})/roteadores/([^/]+)/redes/principais', async (req, res, m) => {
+    const s = central(req);
+    const id = await roteadorDaChave(chaveAvulso(m[1]), decodeURIComponent(m[2]));
+    const d = await lerCorpo(req);
+    if (d.paraModelo === true) {
+      const modelo = await redesWifi.gravarRegraDoRoteador({ por: s.nome, id, dados: d });
+      redesWifi.removerPrincipais(`avulso:${m[1]}`, id);   // este roteador passa a seguir a regra
+      guarda.registrar('wifi-regra-modelo', { por: s.nome, modelo });
+      log(`Central (${s.nome}): regra de redes principais para avulsos ${modelo}`);
+    } else {
+      await redesWifi.gravarPrincipais({ dono: `avulso:${m[1]}`, por: s.nome, id, dados: d });
+      guarda.registrar('wifi-principais', { por: s.nome, avulso: m[1], roteador: id });
+    }
+    enviar(res, 200, await telaRedesAvulso(m[1], id));
+  });
+  rota('DELETE', '/api/central/avulsos/([A-Z0-9]{6})/roteadores/([^/]+)/redes/principais', async (req, res, m) => {
+    const s = central(req);
+    const id = await roteadorDaChave(chaveAvulso(m[1]), decodeURIComponent(m[2]));
+    redesWifi.removerPrincipais(`avulso:${m[1]}`, id);
+    guarda.registrar('wifi-principais-removidas', { por: s.nome, avulso: m[1], roteador: id });
+    enviar(res, 200, await telaRedesAvulso(m[1], id));
+  });
+  rota('GET', '/api/central/regras-wifi', async (req, res) => {
+    central(req);
+    enviar(res, 200, redesWifi.listarRegras());
+  });
+  rota('DELETE', '/api/central/regras-wifi/([^/]+)', async (req, res, m) => {
+    const s = central(req);
+    const modelo = decodeURIComponent(m[1]);
+    if (!redesWifi.removerRegra(modelo)) return enviar(res, 404, { erro: 'Regra não encontrada.' });
+    guarda.registrar('wifi-regra-modelo-removida', { por: s.nome, modelo });
+    enviar(res, 200, { ok: true });
   });
   // Suporte: o admin também troca Wi-Fi / reinicia o roteador do cliente avulso
   rota('POST', '/api/central/avulsos/([A-Z0-9]{6})/roteadores/([^/]+)/(wifi|reiniciar|atualizar|canal|aparelhos)', async (req, res, m) => {
@@ -146,7 +197,7 @@ module.exports = function rotasCentral(ctx) {
       const d = await lerCorpo(req);
       const w = validarWifi(d.ssid, d.senha);
       guarda.registrar('wifi-alterado', { por: s.nome, avulso: m[1], roteador: id });
-      return enviar(res, 200, { situacao: await trocarWifi(id, w) });
+      return enviar(res, 200, { situacao: await trocarWifi(id, w, { dono: `avulso:${m[1]}`, por: s.nome }) });
     }
     if (m[3] === 'reiniciar') { guarda.registrar('roteador-reiniciado', { por: s.nome, avulso: m[1], roteador: id }); return enviar(res, 200, { situacao: await reiniciar(id) }); }
     enviar(res, 200, await lerAgora(id));

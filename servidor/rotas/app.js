@@ -47,7 +47,7 @@ module.exports = function rotasApp(ctx) {
 
   rota('GET', '/api/app/eu', async (req, res) => {
     const { c } = cliente(req);
-    const roteadores = await roteadoresDaChave(chaveAvulso(c.codigo), {});
+    const roteadores = await roteadoresDaChave(chaveAvulso(c.codigo), {}, {}, `avulso:${c.codigo}`);
     enviar(res, 200, { nome: c.nome, usuario: c.usuario, trocarSenha: !!c.trocarSenha, roteadores });
   });
 
@@ -84,6 +84,6 @@ module.exports = function rotasApp(ctx) {
     const d = await lerCorpo(req);
     const w = validarWifi(d.ssid, d.senha);
     guarda.registrar('app-wifi', { codigo: c.codigo, roteador: id });
-    enviar(res, 200, { situacao: await trocarWifi(id, w) });
+    enviar(res, 200, { situacao: await trocarWifi(id, w, { dono: `avulso:${c.codigo}`, por: `app (${c.usuario})` }) });
   });
 };

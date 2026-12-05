@@ -122,12 +122,12 @@
       const marcarPrincipaisBtn = el(`<button type="button" class="btn">${ic('etiqueta')}<span>Marcar redes principais</span></button>`);
       caixaPrincipais.querySelector('.principais-botoes').append(usarPrincipaisBtn, marcarPrincipaisBtn);
       usarPrincipaisBtn.addEventListener('click', () => { sel.clear(); for (const c of caminhosPrincipais()) sel.add(c); seletorRede.definir(sel.size === 1 ? [...sel][0] : ''); prepararFormulario(); });
-      marcarPrincipaisBtn.addEventListener('click', () => abrirPrincipais(r, dados, (x) => {
+      marcarPrincipaisBtn.addEventListener('click', () => DMK.Principais.abrir({ url: `${url}/principais`, roteador: r, dados, aoSalvar: (x) => {
         aplicar(x);
         sel.clear(); for (const c of caminhosPrincipais()) sel.add(c);
         seletorRede.definir(sel.size === 1 ? [...sel][0] : '');
         prepararFormulario();
-      }));
+      } }));
       const form = el('<form class="form" autocomplete="off"></form>');
       const nome = campo({ rotulo: 'Nome do Wi-Fi (SSID)', nome: 'nome', max: 64, placeholder: 'em branco: manter o nome', ajuda: '' });
       const previa = nome.querySelector('small.ajuda');
@@ -176,7 +176,7 @@
         previa.classList.remove('oculto');
         if (t === '') { previa.textContent = sel.size === 1 ? 'Em branco: o nome atual continua.' : 'Em branco: cada rede mantém o nome dela.'; return; }
         if (usandoPrincipais()) {
-          const ns = nomesDasPrincipais(dados.principais, t, dados.padrao);
+          const ns = DMK.Principais.nomes(dados.principais, t, dados.padrao);
           const erro = ns.map((x) => DMKNomeSsid.erroDoNome(x.nome)).find(Boolean) || '';
           previa.textContent = `Nome final: ${ns.map((x) => `${x.faixa} "${x.nome}"`).join(' · ')}${erro ? ` · ${erro}` : ''}${dados.padrao.ativo ? ' · padronização do provedor ligada' : ''}`;
           previa.classList.toggle('erro-texto', !!erro);
@@ -294,7 +294,7 @@
         const principais = usandoPrincipais();
         const pedido = principais ? { principais: true } : { redes: xs.map((x) => x.caminho) };
         if (d.nome !== '') {
-          const erro = principais ? nomesDasPrincipais(dados.principais, d.nome, dados.padrao).map((x) => DMKNomeSsid.erroDoNome(x.nome)).find(Boolean) : DMKNomeSsid.erroDoNome(nomeFinal());
+          const erro = principais ? DMK.Principais.nomes(dados.principais, d.nome, dados.padrao).map((x) => DMKNomeSsid.erroDoNome(x.nome)).find(Boolean) : DMKNomeSsid.erroDoNome(nomeFinal());
           if (erro) return erroNoCampo(form, 'nome', erro);
           pedido.nome = d.nome;
         }
@@ -379,72 +379,6 @@
       <h4 class="secao">RB MikroTik (RouterOS 7, pacote tr069-client)</h4>
       <div class="codigo"><code>${esc(cmd)}</code><button type="button" class="fantasma" data-copiar="${esc(cmd)}" aria-label="Copiar">${ic('copiar')}</button></div>` });
     j.corpo.querySelectorAll('[data-copiar]').forEach((b) => b.addEventListener('click', () => copiar(b.dataset.copiar)));
-  }
-
-  /** Nomes que as redes principais recebem (o servidor monta igual): [{ faixa, nome }]. */
-  function nomesDasPrincipais(p, digitado, padrao) {
-    const n24 = DMKNomeSsid.montarNome(String(digitado), padrao);
-    const cfg = DMKNomeSsid.normalizarConfig(padrao);
-    const n5 = p.modo5 === 'separada' ? n24 + (cfg.ativo && cfg.separador ? cfg.separador : ' ') + p.sufixo5 : n24;
-    const r = [];
-    if (p.r24) r.push({ faixa: '2,4 GHz', nome: n24 });
-    if (p.r5) r.push({ faixa: '5 GHz', nome: p.r24 ? n5 : n24 });
-    return r;
-  }
-
-  // Redes principais do roteador (2,4 e 5 GHz). Marcar não envia nada ao roteador.
-  function abrirPrincipais(r, dados, aoSalvar) {
-    const url = `../api/provedor/roteadores/${encodeURIComponent(r.id)}/redes/principais`;
-    const atual = dados.principais || { r24: '', r5: '', modo5: 'igual', sufixo5: '5G' };
-    const est = { r24: atual.r24, r5: atual.r5, modo5: atual.modo5 || 'igual' };
-    const j = abrirJanela({ icone: 'wifi', titulo: 'Redes principais do roteador', sub: `${r.modelo || 'Roteador'} · ${r.serial || r.id}`, tamanho: 'medio', rodape: ' ' });
-    const form = el('<form class="form" autocomplete="off"></form>');
-    const opcoes = (vazio) => [{ valor: '', rotulo: vazio }, ...dados.redes.map((x) => ({ valor: x.caminho, rotulo: `${x.id} · ${x.nome || '(sem nome)'} · ${x.faixa || 'faixa não informada'}${x.habilitada === false ? ' · desabilitada' : ''}` }))];
-    const rot24 = el('<label class="rotulo inteiro"><span>Rede principal 2,4 GHz</span></label>');
-    rot24.append(DMK.seletor(opcoes('Nenhuma'), est.r24, (v) => { est.r24 = v; previa(); }).el);
-    const rot5 = el('<label class="rotulo inteiro"><span>Rede principal 5 GHz</span></label>');
-    rot5.append(DMK.seletor(opcoes('Não usar 5 GHz'), est.r5, (v) => { est.r5 = v; previa(); }).el);
-    const rotModo = el('<label class="rotulo"><span>Nome do 5 GHz</span></label>');
-    rotModo.append(DMK.seletor([{ valor: 'igual', rotulo: 'Unificada: mesmo nome do 2,4 GHz' }, { valor: 'separada', rotulo: 'Separada: nome + sufixo' }], est.modo5, (v) => { est.modo5 = v; previa(); }).el);
-    const sufixo = campo({ rotulo: 'Sufixo do 5 GHz', nome: 'sufixo5', valor: atual.sufixo5 || '5G', max: 10, placeholder: '5G' });
-    const exemplo = campo({ rotulo: 'Teste com um nome', nome: 'exemplo', valor: 'MARIA', max: 32, inteiro: true });
-    const saida = exemplo.querySelector('small.ajuda');
-    form.append(rot24, rot5, rotModo, sufixo, exemplo,
-      el(`<div class="aviso-caixa inteiro">${ic('wifi')}<span>Quando o cliente (app) ou o DMK Prisma trocar o Wi-Fi deste roteador, só estas redes mudam, com o seu padrão de nomes. A senha vai igual para as duas. Marcar não envia nada ao roteador nem habilita rede desabilitada.</span></div>`));
-    const pedido = () => ({ r24: est.r24, r5: est.r5, modo5: est.modo5, sufixo5: form.sufixo5.value.trim() || '5G' });
-    function previa() {
-      sufixo.classList.toggle('oculto', !(est.r5 && est.r24 && est.modo5 === 'separada'));
-      rotModo.classList.toggle('oculto', !(est.r5 && est.r24));
-      saida.classList.remove('oculto');
-      const p = pedido();
-      if (!p.r24 && !p.r5) { saida.textContent = 'Escolha pelo menos uma rede.'; return; }
-      const ns = nomesDasPrincipais(p, form.exemplo.value, dados.padrao);
-      const erro = ns.map((x) => DMKNomeSsid.erroDoNome(x.nome)).find(Boolean) || '';
-      saida.textContent = `Fica: ${ns.map((x) => `${x.faixa} "${x.nome}"`).join(' · ')}${erro ? ` · ${erro}` : ''}`;
-    }
-    form.addEventListener('input', previa);
-    form.addEventListener('submit', (e) => e.preventDefault());
-    j.corpo.append(form);
-    previa();
-    j.rodape.innerHTML = '';
-    if (dados.principais) {
-      const remover = el(`<button type="button" class="btn perigo">${ic('lixo')}<span>Remover marcação</span></button>`);
-      remover.addEventListener('click', async () => {
-        botaoCarregando(remover, true);
-        try { const x = await api('DELETE', url); avisar('Marcação removida', 'O app e o DMK Prisma voltam a usar a regra padrão neste roteador.'); j.fechar(); aoSalvar(x); }
-        catch (e) { botaoCarregando(remover, false); tratarErro(e); }
-      });
-      j.rodape.append(remover);
-    }
-    const cancelar = el('<button type="button" class="btn">Cancelar</button>');
-    cancelar.addEventListener('click', () => j.fechar());
-    const salvar = el(`<button type="button" class="btn primario">${ic('salvar')}<span>Salvar</span></button>`);
-    salvar.addEventListener('click', async () => {
-      botaoCarregando(salvar, true);
-      try { const x = await api('PUT', url, pedido()); avisar('Redes principais salvas', 'Nada foi enviado ao roteador. As próximas trocas de Wi-Fi vão só para estas redes.'); j.fechar(); aoSalvar(x); }
-      catch (e) { botaoCarregando(salvar, false); if (!(e.campo && erroNoCampo(form, e.campo, e.message))) tratarErro(e); }
-    });
-    j.rodape.append(cancelar, salvar);
   }
 
   // Padronização opcional dos nomes do Wi-Fi (por provedor). Gravar não renomeia nenhuma rede existente.
