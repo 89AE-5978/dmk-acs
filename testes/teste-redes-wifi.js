@@ -74,7 +74,7 @@ let seq = 0;
 const no = (doc, c) => c.split('.').reduce((n, p) => (n == null ? n : n[p]), doc);
 function aplicar(doc, t) {
   const ts = agora();
-  if (t.name === 'setParameterValues') for (const [c, valor] of t.parameterValues) { const n = no(doc, c); n._value = valor; n._timestamp = ts; }
+  if (t.name === 'setParameterValues') for (const [c, valor] of t.parameterValues) { const n = no(doc, c); if (n) { n._value = valor; n._timestamp = ts; } }
   if (t.name === 'getParameterValues') for (const c of t.parameterNames) { const n = no(doc, c); if (n) { if (/KeyPassphrase|PreSharedKey$/.test(c)) n._value = ''; n._timestamp = ts; } }
   if (t.name === 'refreshObject') {
     const marca = (o) => { for (const [k, x] of Object.entries(o || {})) if (x && typeof x === 'object') { if ('_value' in x) { x._timestamp = ts; if (/KeyPassphrase|PreSharedKey/.test(k)) x._value = ''; } else marca(x); } };
@@ -336,7 +336,7 @@ function contato(id) {
     // A lista mostra o nome da rede principal (não o da primeira rede com nome)
     r = await st('GET', '/api/provedor/roteadores');
     assert.equal(r.json.find((x) => x.id === 'ZTE-1').ssid, 'TEC_JOAO');
-    assert.equal(r.json.find((x) => x.id === 'ZTE-1').redesPrincipais, true);
+    assert.equal(r.json.find((x) => x.id === "ZTE-1").redesPrincipais, "roteador");
     // Mesmo nome de novo e sem senha: nada a mudar, sem erro
     const n2 = recebidas.length;
     assert.equal((await st('POST', '/api/provedor/roteadores/ZTE-1/wifi', { ssid: 'joao' })).json.situacao, 'aplicado');
@@ -359,6 +359,61 @@ function contato(id) {
     assert.equal(r.json.principais, null);
     await st('POST', '/api/provedor/roteadores/ZTE-1/wifi', { ssid: 'CASA' });
     assert.deepEqual(recebidas.filter((t) => t.id === 'ZTE-1' && t.name === 'setParameterValues').pop().parameterValues, [['VirtualParameters.dmk_wifi_ssid', 'CASA', 'xsd:string']]);
+
+    // ---------------------------------------------------------------- 6) clientes avulsos: regra por modelo
+    const scr = require('../servidor/lib/scripts-genieacs');
+    assert.equal((await central('PUT', '/api/central/config', { enderecoAvulsos: 'http://127.0.0.1:7547' })).status, 200);
+    const novoAvulso = async (nome, usuario) => (await central('POST', '/api/central/avulsos', { nome, usuario })).json;
+    const ana = await novoAvulso('Ana Avulsa', 'ana.avulsa');
+    const bia = await novoAvulso('Bia Avulsa', 'bia.avulsa');
+    const tagAv = (c) => scr.chaveDoEndereco(`http://127.0.0.1:7547/c/${c.cliente.codigo}`);
+    DISP.push(zteH199a('AV-ANA', tagAv(ana)), zteH199a('AV-BIA', tagAv(bia)), umaRede('AV-W4', tagAv(bia)));
+    const avUrl = (c, id) => `/api/central/avulsos/${c.cliente.codigo}/roteadores/${id}/redes`;
+    r = await central('GET', avUrl(ana, 'AV-ANA'));
+    assert.equal(r.status, 200); assert.equal(r.json.redes.length, 8); assert.equal(r.json.principais, null);
+    assert.equal((await central('GET', avUrl(ana, 'AV-BIA'))).status, 404, 'roteador de outro cliente avulso');
+    // Marca no roteador da Ana como regra do modelo H199A: vale também para o da Bia (mesmo modelo)
+    const n3 = recebidas.length;
+    r = await central('PUT', `${avUrl(ana, 'AV-ANA')}/principais`, { r24: C(2), r5: C(6), modo5: 'separada', sufixo5: '5G', paraModelo: true });
+    assert.equal(r.status, 200); assert.equal(r.json.principais.origem, 'modelo'); assert.equal(r.json.principais.modelo, 'H199A');
+    assert.equal(recebidas.length, n3, 'criar a regra não manda nada a roteador nenhum');
+    assert.deepEqual((await central('GET', '/api/central/regras-wifi')).json.map((x) => [x.modelo, x.r24, x.r5]), [['H199A', C(2), C(6)]]);
+    assert.equal((await central('GET', avUrl(bia, 'AV-BIA'))).json.principais.origem, 'modelo');
+    // App da Bia (senha provisória trocada antes): só WLAN 2 e WLAN 6, sem padrão de provedor
+    const appBia = navegador();
+    await appBia('POST', '/api/app/entrar', { usuario: 'bia.avulsa', senha: bia.senhaInicial });
+    await appBia('POST', '/api/app/senha', { atual: bia.senhaInicial, nova: 'Bia#Casa2026x', confirmar: 'Bia#Casa2026x' });
+    r = await appBia('GET', '/api/app/eu');
+    assert.deepEqual(r.json.roteadores.map((x) => x.id).sort(), ['AV-BIA', 'AV-W4']);
+    assert.ok(r.json.roteadores.find((x) => x.id === 'AV-BIA').ligadoDesde !== undefined);
+    modo['AV-BIA'] = 'aplica';
+    r = await appBia('POST', '/api/app/roteadores/AV-BIA/wifi', { ssid: 'CASA BIA', senha: SENHA2 });
+    assert.equal(r.json.situacao, 'aplicado');
+    assert.deepEqual(recebidas.filter((t) => t.id === 'AV-BIA' && t.name === 'setParameterValues').pop().parameterValues.map(([c, x]) => [c, c.endsWith('SSID') ? x : '(senha)']), [
+      [`${C(2)}.SSID`, 'CASA BIA'], [`${C(2)}.PreSharedKey.1.KeyPassphrase`, '(senha)'],
+      [`${C(6)}.SSID`, 'CASA BIA 5G'], [`${C(6)}.PreSharedKey.1.KeyPassphrase`, '(senha)'],
+    ], 'regra do modelo: só as redes principais');
+    r = await appBia('GET', '/api/app/eu');
+    const rb = r.json.roteadores.find((x) => x.id === 'AV-BIA');
+    assert.deepEqual([rb.ssid, rb.ssid24, rb.ssid5, rb.redesPrincipais], ['CASA BIA', 'CASA BIA', 'CASA BIA 5G', 'modelo']);
+    // Outro modelo (W4-300F) sem regra: comportamento antigo
+    modo['AV-W4'] = 'aplica';
+    await appBia('POST', '/api/app/roteadores/AV-W4/wifi', { ssid: 'BIA 2G' });
+    assert.deepEqual(recebidas.filter((t) => t.id === 'AV-W4' && t.name === 'setParameterValues').pop().parameterValues, [['VirtualParameters.dmk_wifi_ssid', 'BIA 2G', 'xsd:string']]);
+    // Marcação própria do roteador vence a regra; removida, volta a regra
+    r = await central('PUT', `${avUrl(bia, 'AV-BIA')}/principais`, { r24: C(1), r5: '', modo5: 'igual' });
+    assert.equal(r.json.principais.origem, 'roteador');
+    await appBia('POST', '/api/app/roteadores/AV-BIA/wifi', { ssid: 'SO 2G' });
+    assert.deepEqual(recebidas.filter((t) => t.id === 'AV-BIA' && t.name === 'setParameterValues').pop().parameterValues, [[`${C(1)}.SSID`, 'SO 2G', 'xsd:string']]);
+    r = await central('DELETE', `${avUrl(bia, 'AV-BIA')}/principais`);
+    assert.equal(r.json.principais.origem, 'modelo');
+    // Regra removida: todos voltam ao comportamento antigo
+    assert.equal((await central('DELETE', '/api/central/regras-wifi/H199A')).status, 200);
+    assert.equal((await central('GET', avUrl(ana, 'AV-ANA'))).json.principais, null);
+    // Provedor não usa regra de avulso
+    assert.equal((await st('GET', url('ZTE-1'))).json.principais, null);
+    // Cliente do app não acessa as rotas da Central
+    assert.equal((await appBia('GET', '/api/central/regras-wifi')).status, 401);
 
     // Senha em lugar nenhum: respostas, log, auditoria, comandos
     const tudo = [respostas.join('\n'), saida.join('\n'), ...fs.readdirSync(pasta).map((f) => { try { return fs.readFileSync(path.join(pasta, f), 'utf8'); } catch { return ''; } })].join('\n');

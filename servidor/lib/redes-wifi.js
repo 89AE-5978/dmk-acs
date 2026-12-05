@@ -23,7 +23,7 @@ const NomeSsid = require('../publico/assets/nome-ssid');
 
 const RAIZ98 = 'InternetGatewayDevice.LANDevice.1.WLANConfiguration';
 const PROJECAO_REDES = [
-  '_id', '_lastInform',
+  '_id', '_lastInform', '_deviceId._ProductClass', '_deviceId._Manufacturer',
   'InternetGatewayDevice.DeviceInfo.SoftwareVersion', 'Device.DeviceInfo.SoftwareVersion',
   RAIZ98, 'Device.WiFi.SSID', 'Device.WiFi.AccessPoint', 'Device.WiFi.Radio',
 ];
@@ -289,6 +289,43 @@ function criarRedesWifi({ nbi, dados, log = () => {} }) {
     gravarTodasPrincipais(todas);
     return principais(dono, id);
   }
+  // Regras por modelo (só clientes avulsos, cadastradas pela Central): <dados>/regras-wifi-avulsos.json
+  // { [modelo]: { r24, r5, modo5, sufixo5, por, em } }. Valem para todo roteador avulso daquele modelo que
+  // não tem marcação própria; a rede da regra que não existir no roteador faz a troca ser recusada.
+  const arqRegras = path.join(dados, 'regras-wifi-avulsos.json');
+  const lerRegras = () => { try { const d = JSON.parse(fs.readFileSync(arqRegras, 'utf8')); return d && typeof d === 'object' ? d : {}; } catch { return {}; } };
+  function gravarRegras(d) {
+    fs.writeFileSync(arqRegras + '.tmp', JSON.stringify(d), { mode: 0o600 });
+    fs.renameSync(arqRegras + '.tmp', arqRegras);
+  }
+  const ehAvulso = (dono) => /^avulso:/.test(String(dono || ''));
+  /** Marcação que vale para o roteador: a dele, senão (avulso) a regra do modelo; null = comportamento antigo. */
+  function marcacao(dono, id, modelo) {
+    const propria = principais(dono, id);
+    if (propria) return { ...propria, origem: 'roteador' };
+    const regra = ehAvulso(dono) && modelo ? lerRegras()[modelo] : null;
+    return regra ? { r24: regra.r24 || '', r5: regra.r5 || '', modo5: regra.modo5, sufixo5: regra.sufixo5, por: regra.por || '', em: regra.em || '', origem: 'modelo', modelo } : null;
+  }
+  const listarRegras = () => Object.entries(lerRegras()).map(([modelo, x]) => ({ modelo, ...x })).sort((a, b) => a.modelo.localeCompare(b.modelo));
+  function removerRegra(modelo) {
+    const r = lerRegras();
+    if (r[modelo]) { delete r[modelo]; gravarRegras(r); return true; }
+    return false;
+  }
+  /** Avulso: grava como regra do modelo do roteador (conferida contra as redes DESTE roteador). */
+  async function gravarRegraDoRoteador({ por, id, dados: d }) {
+    const doc = await documento(id);
+    if (!doc) throw Object.assign(new Error('Roteador não encontrado.'), { status: 404 });
+    const modelo = String(no(doc, '_deviceId._ProductClass') || '');
+    if (!modelo) throw new Erro400('O roteador não informou o modelo; marque só neste roteador.', 'redes');
+    const { redes } = redesDoDocumento(doc);
+    if (!redes.length) throw new Erro400('Ainda não há redes lidas deste roteador. Use "Atualizar lista" e aguarde o contato dele.', 'redes');
+    const marc = validarPrincipais(redes, d);
+    const r = lerRegras();
+    r[modelo] = { ...marc, por, em: new Date().toISOString() };
+    gravarRegras(r);
+    return modelo;
+  }
   function removerPrincipais(dono, id) {
     const todas = lerTodasPrincipais();
     if (todas[id] && todas[id].dono === dono) { delete todas[id]; gravarTodasPrincipais(todas); }
@@ -301,7 +338,7 @@ function criarRedesWifi({ nbi, dados, log = () => {} }) {
   async function lerRedes(id) {
     const doc = await documento(id);
     const r = doc ? redesDoDocumento(doc) : { modelo: '', redes: [], lidoEm: '' };
-    return { ...r, ultimoContato: doc && doc._lastInform ? new Date(doc._lastInform).toISOString() : '' };
+    return { ...r, modeloRoteador: doc ? String(no(doc, '_deviceId._ProductClass') || '') : '', ultimoContato: doc && doc._lastInform ? new Date(doc._lastInform).toISOString() : '' };
   }
 
   /** Pede ao roteador a leitura de todas as redes (nomes, estados, campos e quais são graváveis). */
@@ -385,12 +422,13 @@ function criarRedesWifi({ nbi, dados, log = () => {} }) {
   async function alterar({ dono, por, id, pedido, padraoNome }) {
     const doc = await documento(id);
     if (!doc) throw Object.assign(new Error('Roteador não encontrado nesta conta.'), { status: 404 });
+    // Sem marcação nem regra: avisa antes de qualquer outra conferência (quem chamou segue o caminho antigo)
+    const marc = pedido && pedido.principais === true ? marcacao(dono, id, String(no(doc, '_deviceId._ProductClass') || '')) : null;
+    if (pedido && pedido.principais === true && !marc) throw Object.assign(new Erro400('Este roteador ainda não tem redes principais marcadas.', 'redes'), { semPrincipais: true });
     const { redes } = redesDoDocumento(doc);
     if (!redes.length) throw new Erro400('Ainda não há redes lidas deste roteador. Use "Atualizar lista" e aguarde o contato dele.', 'redes');
     let plano;
-    if (pedido && pedido.principais === true) {
-      const marc = principais(dono, id);
-      if (!marc) throw new Erro400('Este roteador ainda não tem redes principais marcadas.', 'redes');
+    if (marc) {
       plano = planejarPrincipais(redes, marc, pedido, padraoNome);
     } else plano = planejar(redes, pedido, padraoNome);
     const comando = {
@@ -424,7 +462,7 @@ function criarRedesWifi({ nbi, dados, log = () => {} }) {
     return paraTela(comando);
   }
 
-  return { lerRedes, atualizar, alterar, comandos, principais, gravarPrincipais, removerPrincipais, lerTodasPrincipais, ESTADOS };
+  return { lerRedes, atualizar, alterar, comandos, principais, marcacao, gravarPrincipais, removerPrincipais, lerTodasPrincipais, listarRegras, removerRegra, gravarRegraDoRoteador, ESTADOS };
 }
 
 module.exports = { criarRedesWifi, redesDoDocumento, planejar, planejarPrincipais, validarPrincipais, nomesPrincipais, faixaDosDados, modeloDe, PROJECAO_REDES, CAMINHO_VALIDO, ESTADOS };

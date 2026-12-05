@@ -4,6 +4,24 @@ A versão em uso fica em `VERSION`. O atualizador da VPS (`vps/atualizar.sh`) co
 testa a nova (`testes/teste-*.js`) antes de trocar e recusa versão mais antiga sem `--voltar`.
 Procedimento de cada atualização com mudança de comportamento: `docs/ATUALIZACAO-<versão>.md`.
 
+## 1.8.0 — redes principais nos clientes avulsos e app DMK Wi-Fi novo
+**Clientes avulsos (app DMK Wi-Fi)**
+- Central → cliente avulso → aba **Redes Wi-Fi**: as redes do roteador e as **redes principais** (2,4 e 5 GHz,
+  5 GHz unificada ou separada).
+- **Regra por modelo**: marcando "Usar para TODOS os roteadores <modelo> dos clientes avulsos", a escolha vale
+  para todos os roteadores daquele modelo (os de hoje e os que chegarem), sem marcar um por um. Marcação
+  própria de um roteador vence a regra. Sem marcação nem regra: como antes.
+- A troca de Wi-Fi pelo app (e pelo suporte na Central) vai só para as redes principais e é acompanhada até a
+  leitura do roteador confirmar. Criar, mudar ou remover a regra não envia nada a roteador nenhum.
+
+**App DMK Wi-Fi mais completo e organizado**
+- Cartão do Wi-Fi com os dois nomes (2,4 e 5 GHz) quando são diferentes.
+- "Seu roteador": modelo, último contato, há quanto tempo está ligado, IP de internet, canais 2,4 e 5 GHz,
+  versão do sistema e número de série.
+- "Aparelhos conectados" na própria tela: totais (Wi-Fi e cabo, por faixa quando o roteador informa), filtro
+  Todos / Wi-Fi / Cabo, nome, IP e MAC de cada aparelho. Lido ao abrir o app e no botão de atualizar.
+- Duas colunas no computador, uma no celular, com animação de entrada.
+
 ## 1.7.0 — redes principais do roteador (2,4 e 5 GHz)
 - Na aba Wi-Fi da ficha o provedor marca, por roteador, a rede principal de 2,4 GHz e a de 5 GHz.
   5 GHz **unificada** (mesmo nome do 2,4) ou **separada** (nome + sufixo, ex.: "MARIA 5G"; com o padrão
