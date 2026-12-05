@@ -1,11 +1,13 @@
 /* DMK ACS - módulo do provedor: roteadores dos clientes dele, troca de Wi-Fi e reinício. */
 'use strict';
 (() => {
-  const { $, esc, el, ic, Tema, avisar, api, haQuanto, dataHora, abrirJanela, confirmar, comoFunciona, criarLista, campo, erroNoCampo, botaoCarregando, copiar, vazioHtml } = window.DMK;
+  const { $, esc, el, ic, Tema, avisar, api, haQuanto, dataHora, abrirJanela, confirmar, comoFunciona, criarLista, campo, erroNoCampo, botaoCarregando, copiar, vazioHtml, carregandoHtml } = window.DMK;
+  const { DMKNomeSsid } = window;
 
   DMK.iconesDaPagina();
   Tema.iniciar($('[data-tema]'));
   $('[data-conectar]').innerHTML = `${ic('link')}<span>Conectar roteadores</span>`;
+  $('[data-padrao]').innerHTML = `${ic('etiqueta')}<span>Padrão de nomes</span>`;
   $('[data-atualizar]').innerHTML = ic('atualizar');
   $('[data-ajuda]').innerHTML = ic('ajuda');
 
@@ -85,38 +87,183 @@
       rodape: ' ',
     });
 
+    // Redes Wi-Fi uma a uma: todas as redes que o roteador informa, escolhidas pelo caminho real.
+    // Nenhuma rede entra sozinha na seleção (nem por ter o mesmo nome de outra).
     function desenharWifi(corpo) {
+      const url = `../api/provedor/roteadores/${encodeURIComponent(r.id)}/redes`;
+      const sel = new Set();
+      let dados = null, temporizador = null;
+      const ESTADO_SELO = { criada: 'espera', aguardando: 'espera', enviada: 'espera', confirmada: 'ok', erro: 'desl' };
+      j.aoFechar = () => clearTimeout(temporizador);
+
+      j.rodape.innerHTML = '';
+      const enviar = el(`<button type="button" class="btn primario">${ic('enviar')}<span>Enviar</span></button>`);
+      j.rodape.append(botaoReiniciar(), enviar);
+
+      const topo = el(`<div class="redes-topo"><div><strong>Redes Wi-Fi do roteador</strong><small class="fraco" data-lido></small></div></div>`);
+      const atualizar = el(`<button type="button" class="btn">${ic('atualizar')}<span>Atualizar lista</span></button>`);
+      topo.append(atualizar);
+      const escolha = el('<label class="rotulo inteiro"><span>Rede a editar</span></label>');
+      const seletorRede = DMK.seletor([], '', (v) => { sel.clear(); if (v) sel.add(v); desenharTabela(); prepararFormulario(); });
+      escolha.append(seletorRede.el, el('<small class="ajuda">Para aplicar a mesma alteração em outras redes, marque cada uma na lista.</small>'));
+      const tabela = el('<div class="tabela-redes" role="group" aria-label="Redes Wi-Fi"></div>');
       const form = el('<form class="form" autocomplete="off"></form>');
-      const senha = campo({ rotulo: 'Nova senha do Wi-Fi', nome: 'senha', tipo: 'password', max: 63, placeholder: 'mínimo 8 caracteres', ajuda: 'Deixe em branco para trocar só o nome.' });
+      const nome = campo({ rotulo: 'Nome do Wi-Fi (SSID)', nome: 'nome', max: 64, placeholder: 'em branco: manter o nome', ajuda: '' });
+      const previa = nome.querySelector('small.ajuda');
+      const senha = campo({ rotulo: 'Nova senha', nome: 'senha', tipo: 'password', max: 63, placeholder: 'em branco: manter a senha', ajuda: 'Em branco, a senha atual continua.' });
       const olho = el(`<button type="button" class="btn ico" title="Mostrar senha">${ic('olho')}</button>`);
       const inp = senha.querySelector('input');
       const linha = el('<div class="com-botao"></div>');
       inp.replaceWith(linha); linha.append(inp, olho);
       olho.addEventListener('click', () => { inp.type = inp.type === 'password' ? 'text' : 'password'; });
-      form.append(campo({ rotulo: 'Nome do Wi-Fi (SSID)', nome: 'ssid', valor: r.ssid, max: 32 }), senha);
-      form.append(el(`<div class="aviso-caixa inteiro">${ic('wifi')}<span>Vale para a rede principal e para a de 5 GHz quando ela tem o mesmo nome. O cliente vai precisar reconectar os aparelhos com a senha nova.</span></div>`));
+      let estadoEscolhido = '';
+      const estado = el('<label class="rotulo"><span>Estado da rede</span></label>');
+      const seletorEstado = DMK.seletor([{ valor: '', rotulo: 'Manter como está' }, { valor: 'ligar', rotulo: 'Habilitada' }, { valor: 'desligar', rotulo: 'Desabilitada' }], '', (v) => { estadoEscolhido = v; });
+      estado.append(seletorEstado.el, el('<small class="ajuda">Selecionar uma rede não a habilita.</small>'));
+      const faltas = el('<div class="aviso-caixa inteiro oculto"></div>');
+      form.append(escolha, nome, senha, estado, faltas);
       form.addEventListener('submit', (e) => { e.preventDefault(); enviar.click(); });
-      corpo.append(form);
+      const historico = el('<div class="comandos-wifi"></div>');
+      corpo.append(topo, tabela, form, historico);
+      corpo.insertBefore(el(carregandoHtml('Lendo as redes do roteador…')), tabela);
 
-      j.rodape.innerHTML = '';
-      const enviar = el(`<button type="button" class="btn primario">${ic('enviar')}<span>Enviar para o roteador</span></button>`);
+      const redeDe = (c) => dados.redes.find((x) => x.caminho === c);
+      const escolhidas = () => dados.redes.filter((x) => sel.has(x.caminho));
+      const faixaTxt = (x) => x.faixa || 'faixa não informada';
+
+      function nomeFinal() {
+        const t = nome.querySelector('input').value;
+        return t === '' ? '' : DMKNomeSsid.montarNome(t, dados.padrao);
+      }
+      function atualizarPrevia() {
+        const t = nome.querySelector('input').value;
+        previa.classList.remove('oculto');
+        if (t === '') { previa.textContent = sel.size === 1 ? 'Em branco: o nome atual continua.' : 'Em branco: cada rede mantém o nome dela.'; return; }
+        const f = nomeFinal();
+        const erro = DMKNomeSsid.erroDoNome(f);
+        previa.textContent = `Nome final: "${f}" (${DMKNomeSsid.bytes(f)} de ${DMKNomeSsid.LIMITE_BYTES} bytes)${erro ? ` · ${erro}` : ''}${dados.padrao.ativo ? ' · padronização do provedor ligada' : ''}`;
+        previa.classList.toggle('erro-texto', !!erro);
+      }
+      nome.querySelector('input').addEventListener('input', atualizarPrevia);
+
+      function desenharTabela() {
+        tabela.innerHTML = '';
+        if (!dados.redes.length) {
+          tabela.append(el(vazioHtml('Nenhuma rede lida ainda', 'Use "Atualizar lista". Se o roteador não atender agora, as redes chegam no próximo contato dele (até 5 minutos).')));
+          return;
+        }
+        for (const x of dados.redes) {
+          const pode = ['nome', 'senha', 'habilitada'].map((k) => [k, x.campos[k]]);
+          const lin = el(`<label class="rede-linha"><input type="checkbox"><span class="rede-id mono"></span>
+            <span class="rede-nome"><strong></strong><small class="fraco"></small></span>
+            <span class="selo ${x.habilitada === false ? 'desl' : x.habilitada ? 'ok' : 'espera'}">${x.habilitada === false ? 'Desabilitada' : x.habilitada ? 'Habilitada' : 'Estado não informado'}</span>
+            <span class="rede-campos"></span></label>`);
+          const cb = lin.querySelector('input');
+          cb.checked = sel.has(x.caminho);
+          cb.setAttribute('aria-label', `Selecionar ${x.id} ${x.nome}`);
+          cb.addEventListener('change', () => { if (cb.checked) sel.add(x.caminho); else sel.delete(x.caminho); seletorRede.definir(sel.size === 1 ? [...sel][0] : ''); prepararFormulario(); });
+          lin.querySelector('.rede-id').textContent = x.id;
+          lin.querySelector('.rede-id').title = x.caminho;
+          lin.querySelector('strong').textContent = x.nome || '(sem nome)';
+          lin.querySelector('small').textContent = faixaTxt(x);
+          lin.querySelector('.rede-campos').textContent = pode.filter(([, c]) => c && c.gravavel).length === 3 ? 'Nome, senha e estado editáveis'
+            : pode.map(([k, c]) => `${{ nome: 'Nome', senha: 'Senha', habilitada: 'Estado' }[k]}: ${!c ? 'não informado' : c.gravavel ? 'editável' : 'somente leitura'}`).join(' · ');
+          lin.classList.toggle('marcada', cb.checked);
+          tabela.append(lin);
+        }
+      }
+
+      // Avisa já na tela o que as redes selecionadas não deixam alterar (o servidor confere de novo).
+      function prepararFormulario() {
+        const xs = escolhidas();
+        enviar.querySelector('span').textContent = xs.length > 1 ? `Enviar para ${xs.length} redes` : 'Enviar';
+        enviar.disabled = !xs.length;
+        nome.querySelector('input').placeholder = xs.length === 1 ? `em branco: manter "${xs[0].nome}"` : 'em branco: manter os nomes';
+        const avisos = [];
+        for (const x of xs) for (const [k, rot] of [['nome', 'nome'], ['senha', 'senha'], ['habilitada', 'estado']]) {
+          const c = x.campos[k];
+          if (!c) avisos.push(`${x.id}: não informa o campo de ${rot}`);
+          else if (!c.gravavel) avisos.push(`${x.id}: ${rot} somente leitura`);
+        }
+        faltas.classList.toggle('oculto', !avisos.length);
+        faltas.innerHTML = `${ic('alerta')}<span></span>`;
+        faltas.querySelector('span').textContent = `Neste roteador: ${avisos.join('; ')}. Pedido que use esses campos é recusado sem enviar nada.`;
+        desenharTabela();
+        atualizarPrevia();
+      }
+
+      function desenharHistorico() {
+        historico.innerHTML = '';
+        if (!dados.comandos.length) return;
+        historico.append(el('<h4 class="secao">Últimos comandos</h4>'));
+        const ul = el('<ul class="lista-comandos"></ul>');
+        for (const c of dados.comandos.slice(0, 8)) {
+          const li = el(`<li><span class="selo ${ESTADO_SELO[c.estado] || 'espera'}"></span><div><strong></strong><small class="fraco"></small></div></li>`);
+          li.querySelector('.selo').textContent = c.rotulo;
+          li.querySelector('strong').textContent = `${c.redes.join(', ')}: ${c.campos.map((k) => ({ nome: 'nome', senha: 'senha', habilitada: 'estado' }[k])).join(', ')}${c.nomeFinal ? ` → "${c.nomeFinal}"` : ''}`;
+          const espera = c.estado === 'aguardando' ? 'O roteador ainda não buscou o comando: ele recebe no próximo Inform periódico (até 5 minutos) ou quando atender ao chamado do ACS.' : c.estado === 'enviada' ? 'O roteador recebeu; a confirmação vem da próxima leitura dos dados dele.' : '';
+          li.querySelector('small').textContent = [`${dataHora(c.criadoEm)}${c.por ? ` · ${c.por}` : ''}`, c.mensagem, espera].filter(Boolean).join(' · ');
+          ul.append(li);
+        }
+        historico.append(ul);
+      }
+
+      function aplicar(x) {
+        dados = x;
+        corpo.querySelector('.carregando')?.remove();
+        for (const c of [...sel]) if (!redeDe(c)) sel.delete(c);
+        topo.querySelector('[data-lido]').textContent = `${dados.modelo ? `${dados.modelo} · ` : ''}${dados.redes.length} ${dados.redes.length === 1 ? 'rede' : 'redes'} · dados de ${dados.lidoEm ? `${dataHora(dados.lidoEm)} (${haQuanto(dados.lidoEm)})` : 'ainda não lidos'}`;
+        seletorRede.opcoes([{ valor: '', rotulo: sel.size > 1 ? `${sel.size} redes marcadas` : 'Escolha uma rede' }, ...dados.redes.map((r2) => ({ valor: r2.caminho, rotulo: `${r2.id} · ${r2.nome || '(sem nome)'} · ${faixaTxt(r2)}` }))]);
+        seletorRede.definir(sel.size === 1 ? [...sel][0] : '');
+        prepararFormulario();
+        desenharHistorico();
+        clearTimeout(temporizador);
+        // Comando pendente: confere sozinho a cada 15 s enquanto a ficha estiver aberta
+        if (dados.comandos.some((c) => !['confirmada', 'erro'].includes(c.estado))) temporizador = setTimeout(() => { if (tabela.isConnected) ler(); }, 15000);
+      }
+      async function ler() { try { aplicar(await api('GET', url)); } catch (e) { tratarErro(e); } }
+
+      atualizar.addEventListener('click', async () => {
+        botaoCarregando(atualizar, true);
+        try {
+          const x = await api('POST', `${url}/atualizar`);
+          aplicar(x);
+          avisar(...(x.situacao === 'aplicado' ? ['Lista atualizada', 'Redes lidas do roteador agora.'] : RESULTADO['na-fila']));
+        } catch (e) { tratarErro(e); } finally { botaoCarregando(atualizar, false); }
+      });
+
       enviar.addEventListener('click', async () => {
+        const xs = escolhidas();
+        if (!xs.length) return avisar('Selecione uma rede', 'Escolha a rede a editar ou marque as redes na lista.', 'erro');
         const d = Object.fromEntries(new FormData(form));
-        if (!d.ssid.trim()) return erroNoCampo(form, 'ssid', 'Informe o nome do Wi-Fi.');
-        if (d.senha && d.senha.length < 8) return erroNoCampo(form, 'senha', 'A senha precisa ter pelo menos 8 caracteres.');
+        const pedido = { redes: xs.map((x) => x.caminho) };
+        if (d.nome !== '') {
+          const erro = DMKNomeSsid.erroDoNome(nomeFinal());
+          if (erro) return erroNoCampo(form, 'nome', erro);
+          pedido.nome = d.nome;
+        }
+        if (d.senha) {
+          if (d.senha.length < 8) return erroNoCampo(form, 'senha', 'A senha precisa ter pelo menos 8 caracteres.');
+          pedido.senha = d.senha;
+        }
+        if (estadoEscolhido) pedido.habilitada = estadoEscolhido === 'ligar';
+        if (!('nome' in pedido) && !('senha' in pedido) && !('habilitada' in pedido)) return avisar('Nada para alterar', 'Preencha o nome, a senha ou o estado.', 'erro');
+        if (xs.length > 1 && !(await confirmar({ titulo: `Aplicar em ${xs.length} redes?`, texto: `A mesma alteração vai para: ${xs.map((x) => `${x.id} (${x.nome || 'sem nome'})`).join(', ')}.`, botao: 'Aplicar', icone: 'wifi' }))) return;
         botaoCarregando(enviar, true);
         try {
-          const { situacao } = await api('POST', `../api/provedor/roteadores/${encodeURIComponent(r.id)}/wifi`, { ssid: d.ssid.trim(), senha: d.senha });
-          avisar(...RESULTADO[situacao]);
-          j.fechar();
+          const x = await api('POST', url, pedido);
+          form.reset(); seletorEstado.definir(''); estadoEscolhido = '';
+          aplicar(x);
+          const c = x.comando;
+          avisar(c.rotulo, c.estado === 'aguardando' ? 'O roteador recebe no próximo contato (até 5 minutos).' : c.mensagem || 'Acompanhe abaixo.', c.estado === 'erro' ? 'erro' : undefined);
           carregar();
         } catch (e) {
-          botaoCarregando(enviar, false);
-          if (!(e.campo && erroNoCampo(form, e.campo, e.message))) tratarErro(e);
-        }
+          if (!(e.campo && e.campo !== 'redes' && erroNoCampo(form, e.campo, e.message))) tratarErro(e);
+          ler();
+        } finally { botaoCarregando(enviar, false); }
       });
-      j.rodape.append(botaoReiniciar(), enviar);
-      form.querySelector('[name="ssid"]').focus();
+
+      ler();
     }
 
     function desenharRoteador(corpo) {
@@ -178,13 +325,60 @@
     j.corpo.querySelectorAll('[data-copiar]').forEach((b) => b.addEventListener('click', () => copiar(b.dataset.copiar)));
   }
 
+  // Padronização opcional dos nomes do Wi-Fi (por provedor). Gravar não renomeia nenhuma rede existente.
+  async function abrirPadrao() {
+    let c;
+    try { c = await api('GET', '../api/provedor/padrao-ssid'); } catch (e) { return tratarErro(e); }
+    const N = DMKNomeSsid;
+    const j = abrirJanela({ icone: 'etiqueta', titulo: 'Padrão de nomes do Wi-Fi', sub: 'Vale para os próximos nomes enviados pelo painel.', tamanho: 'medio', rodape: ' ' });
+    const form = el('<form class="form" autocomplete="off"></form>');
+    const ativo = el('<label class="marcar inteiro"><input type="checkbox" name="ativo"><span>Usar a padronização nos nomes enviados</span></label>');
+    ativo.querySelector('input').checked = c.ativo;
+    const prefixo = campo({ rotulo: 'Prefixo (opcional)', nome: 'prefixo', valor: c.prefixo, max: 32, placeholder: 'ex.: TEC' });
+    const separador = campo({ rotulo: 'Separador', nome: 'separador', valor: c.separador, max: 4, placeholder: 'ex.: _' });
+    let cap = c.capitalizacao;
+    const capRot = el('<label class="rotulo inteiro"><span>Letras do nome</span></label>');
+    const capSel = DMK.seletor(Object.entries(N.CAPITALIZACOES).map(([valor, rotulo]) => ({ valor, rotulo })), cap, (v) => { cap = v; previa(); });
+    capRot.append(capSel.el);
+    const noPrefixo = el('<label class="marcar inteiro"><input type="checkbox" name="capitalizarPrefixo"><span>Aplicar as letras também ao prefixo</span></label>');
+    noPrefixo.querySelector('input').checked = c.capitalizarPrefixo;
+    const exemplo = campo({ rotulo: 'Teste com um nome', nome: 'exemplo', valor: 'Marta Silva', max: 64, inteiro: true });
+    const saida = exemplo.querySelector('small.ajuda');
+    form.append(ativo, prefixo, separador, capRot, noPrefixo, exemplo,
+      el(`<div class="aviso-caixa inteiro">${ic('wifi')}<span>Desligada, o nome vai exatamente como digitado. Ligada, o prefixo não se repete quando o nome já começa com ele. Mudar esta preferência não renomeia as redes que já existem.</span></div>`));
+    const atual = () => ({ ativo: ativo.querySelector('input').checked, prefixo: form.prefixo.value, separador: form.separador.value, capitalizacao: cap, capitalizarPrefixo: noPrefixo.querySelector('input').checked });
+    function previa() {
+      const f = N.montarNome(form.exemplo.value, atual());
+      const erro = N.erroDoNome(f);
+      saida.classList.remove('oculto');
+      saida.textContent = `Fica: "${f}" (${N.bytes(f)} de ${N.LIMITE_BYTES} bytes)${erro ? ` · ${erro}` : ''}`;
+    }
+    form.addEventListener('input', previa);
+    form.addEventListener('change', previa);
+    form.addEventListener('submit', (e) => e.preventDefault());
+    j.corpo.append(form);
+    previa();
+    j.rodape.innerHTML = '';
+    const cancelar = el('<button type="button" class="btn">Cancelar</button>');
+    cancelar.addEventListener('click', () => j.fechar());
+    const salvar = el(`<button type="button" class="btn primario">${ic('salvar')}<span>Salvar padrão</span></button>`);
+    salvar.addEventListener('click', async () => {
+      botaoCarregando(salvar, true);
+      try { await api('PUT', '../api/provedor/padrao-ssid', atual()); avisar('Padrão salvo', 'Vale para os próximos nomes enviados. Nenhuma rede foi renomeada.'); j.fechar(); }
+      catch (e) { botaoCarregando(salvar, false); if (!(e.campo && erroNoCampo(form, e.campo, e.message))) tratarErro(e); }
+    });
+    j.rodape.append(cancelar, salvar);
+  }
+
   $('[data-conectar]').addEventListener('click', () => info && abrirConectar());
+  $('[data-padrao]').addEventListener('click', () => abrirPadrao());
   $('[data-atualizar]').addEventListener('click', () => carregar(true));
   $('[data-ajuda]').addEventListener('click', () => comoFunciona('Como funciona', `
     <ol class="passos">
       <li>Aqui aparecem só os roteadores configurados com o <strong>seu endereço de ACS</strong>.</li>
       <li>O cliente é reconhecido pelo <strong>login PPPoE</strong> que está no roteador. Sem PPPoE, o DMK Prisma liga o roteador ao cliente pelo <strong>MAC da WAN</strong> ou pelo <strong>IP</strong>, e o vínculo fica fixo.</li>
-      <li>Clique num cliente para trocar o <strong>nome e a senha do Wi-Fi</strong> ou reiniciar o roteador.</li>
+      <li>Clique num cliente para ver <strong>todas as redes Wi-Fi</strong> do roteador e trocar nome, senha ou estado só das redes que você escolher, ou reiniciar o roteador.</li>
+      <li>Comando com <strong>Aguardando contato</strong> vai no próximo Inform periódico do roteador; <strong>Confirmada</strong> só aparece depois que a leitura do roteador mostra o valor novo.</li>
       <li><strong>Online</strong>: falou com o ACS nos últimos ${info?.onlineMin ?? 11} minutos. Comando para roteador que não atende na hora fica na fila e é aplicado no próximo contato.</li>
     </ol>`));
 

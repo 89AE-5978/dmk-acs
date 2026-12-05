@@ -5,7 +5,7 @@
  * desativado pela Central, tudo é recusado na hora.
  */
 module.exports = function rotasProvedor(ctx) {
-  const { rota, enviar, lerCorpo, exigirSessao, banco, guarda, log, CFG, VERSAO, roteadoresDaChave, roteadorDaChave, validarWifi, trocarWifi, reiniciar, lerAgora, chaveProvedor, lerClientes, lerVinculos, validarCanal, trocarCanal, lerAparelhos, canalAtual } = ctx;
+  const { rota, enviar, lerCorpo, exigirSessao, banco, guarda, log, CFG, VERSAO, roteadoresDaChave, roteadorDaChave, validarWifi, trocarWifi, reiniciar, lerAgora, chaveProvedor, lerClientes, lerVinculos, validarCanal, trocarCanal, lerAparelhos, canalAtual, redesWifi } = ctx;
 
   function provedorAtivo(req) {
     const s = exigirSessao(req, 'provedor');
@@ -56,6 +56,45 @@ module.exports = function rotasProvedor(ctx) {
     const { p } = provedorAtivo(req);
     const id = await roteadorDaChave(chaveProvedor(p), decodeURIComponent(m[1]));
     enviar(res, 200, await lerAparelhos(id));
+  });
+  // ---------------------------------------------------------- redes Wi-Fi uma a uma (pelo caminho real)
+  // Lista todas as redes do roteador, os comandos recentes e a padronização de nomes do provedor.
+  async function telaDasRedes(p, id) {
+    return { ...(await redesWifi.lerRedes(id)), comandos: await redesWifi.comandos(p.id, id), padrao: banco.padraoSsid(p.id) };
+  }
+  rota('GET', '/api/provedor/roteadores/([^/]+)/redes', async (req, res, m) => {
+    const { p } = provedorAtivo(req);
+    const id = await roteadorDaChave(chaveProvedor(p), decodeURIComponent(m[1]));
+    enviar(res, 200, await telaDasRedes(p, id));
+  });
+  // Pede ao roteador a leitura de todas as redes agora (na fila se ele não atender).
+  rota('POST', '/api/provedor/roteadores/([^/]+)/redes/atualizar', async (req, res, m) => {
+    const { p } = provedorAtivo(req);
+    const id = await roteadorDaChave(chaveProvedor(p), decodeURIComponent(m[1]));
+    const situacao = await redesWifi.atualizar(id);
+    enviar(res, 200, { situacao, ...(await telaDasRedes(p, id)) });
+  });
+  // { redes: [caminho...], nome?, senha?, habilitada? }: só os campos enviados, só nas redes escolhidas.
+  rota('POST', '/api/provedor/roteadores/([^/]+)/redes', async (req, res, m) => {
+    const { s, p } = provedorAtivo(req);
+    const id = await roteadorDaChave(chaveProvedor(p), decodeURIComponent(m[1]));
+    const corpo = await lerCorpo(req);
+    const comando = await redesWifi.alterar({ dono: p.id, por: s.nome, id, pedido: corpo, padraoNome: banco.padraoSsid(p.id) });
+    // Sem senha e sem o nome digitado no log: só o que foi pedido e onde
+    log(`Provedor ${p.id} (${s.nome}): Wi-Fi do roteador ${id}, redes ${comando.redes.join(', ')}: ${comando.campos.join(', ')} (${comando.estado})`);
+    guarda.registrar('wifi-redes-alteradas', { por: s.nome, provedor: p.id, roteador: id, redes: comando.redes, campos: comando.campos });
+    enviar(res, 200, { comando, ...(await telaDasRedes(p, id)) });
+  });
+  // Padronização opcional dos nomes (por provedor). Gravar a preferência não renomeia rede nenhuma.
+  rota('GET', '/api/provedor/padrao-ssid', async (req, res) => {
+    const { p } = provedorAtivo(req);
+    enviar(res, 200, banco.padraoSsid(p.id));
+  });
+  rota('PUT', '/api/provedor/padrao-ssid', async (req, res) => {
+    const { s, p } = provedorAtivo(req);
+    const c = banco.gravarPadraoSsid(p.id, await lerCorpo(req));
+    guarda.registrar('padrao-ssid-alterado', { por: s.nome, provedor: p.id, ativo: c.ativo });
+    enviar(res, 200, c);
   });
   rota('POST', '/api/provedor/roteadores/([^/]+)/atualizar', async (req, res, m) => {
     const { p } = provedorAtivo(req);

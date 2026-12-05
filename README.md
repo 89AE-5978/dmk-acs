@@ -5,7 +5,7 @@ Módulo de **gerenciamento remoto de roteadores (TR-069)** para provedores, inte
 - **Admin DMK (painel público `/admin/`):** usuário + senha + app autenticador. Seções Provedores, Clientes avulsos, Segurança e Conexão (DMK Prisma).
 - **Central DMK (admin):** cadastra os provedores que usam o ACS, define o endereço do ACS de cada um, ativa e desativa o módulo.
 - **Clientes avulsos ("DMK Wi-Fi"):** gerenciamento sem provedor. O cliente ganha um endereço de ACS com código próprio (`<base>/c/CÓDIGO`) e o **app DMK Wi-Fi** (`/app/`, instalável no celular) para trocar nome e senha do Wi-Fi, ver os aparelhos conectados, trocar o canal e reiniciar.
-- **Provedor:** vê os roteadores dos clientes dele em lista, troca **nome e senha do Wi-Fi** com dois campos, troca o **canal** (2,4 e 5 GHz, automático recomendado), vê os **aparelhos conectados** (nome, IP, MAC, Wi-Fi 2,4/5 GHz ou cabo) e o **IP de internet** do roteador, reinicia, e tem o passo a passo para conectar os roteadores.
+- **Provedor:** vê os roteadores dos clientes dele em lista, troca **nome e senha do Wi-Fi** com dois campos ou **rede por rede** (todas as redes do roteador, inclusive as de convidado), troca o **canal** (2,4 e 5 GHz, automático recomendado), vê os **aparelhos conectados** (nome, IP, MAC, Wi-Fi 2,4/5 GHz ou cabo) e o **IP de internet** do roteador, reinicia, e tem o passo a passo para conectar os roteadores.
 - **Separação entre provedores:** cada provedor tem o seu endereço (ex.: `acs.starnet.com.br`). O roteador fica com o provedor pelo endereço do ACS gravado **nele**. Um provedor nunca vê nem comanda roteador de outro.
 - Por baixo roda o **GenieACS** (motor TR-069 de código aberto), que fica escondido: ninguém precisa usar a tela técnica dele.
 
@@ -49,6 +49,38 @@ O painel só conhece estes parâmetros virtuais do GenieACS: `dmk_pppoe`, `dmk_w
 Comando para roteador que não atende na hora (desligado, atrás de CGNAT) fica na fila do ACS e é aplicado no próximo contato (inform a cada 5 min). Se o roteador **recusar** o comando, o painel mostra o motivo (com o campo recusado, ex.: "senha do Wi-Fi") e limpa o comando. Falha do próprio ACS (ex.: script que passou de 50 ms) aparece como "O ACS não conseguiu concluir", não como recusa do roteador.
 
 Ao ligar, o painel regrava os scripts do DMK, troca a provision básica `inform` pela versão que só usa a árvore do modelo **se ela ainda for a original** (editada à mão: não mexe) e limpa as falhas antigas dos canais `dmk`/`inform`, para cada roteador rodar os scripts novos já na próxima conexão (sem esperar o intervalo de nova tentativa do GenieACS).
+
+## Redes Wi-Fi uma a uma (vários SSIDs)
+
+Na ficha do roteador, a aba Wi-Fi lista **todas** as redes que ele informa, pelo caminho real do parâmetro (`InternetGatewayDevice.LANDevice.1.WLANConfiguration.N` no TR-098, `Device.WiFi.SSID.N` no TR-181), sem supor que o número indica 2,4 ou 5 GHz. A faixa aparece só quando a própria rede informa (canal, canais possíveis, padrão ou rádio no TR-181). No TR-181, a senha é procurada no `AccessPoint` cujo `SSIDReference` aponta para a rede.
+
+- O provedor escolhe a rede no seletor ou marca várias redes explicitamente. Redes com o mesmo nome **nunca** são escolhidas sozinhas.
+- Só os campos alterados vão para o roteador (nome, senha, ligada/desligada), e só para as redes escolhidas. Senha em branco mantém a atual, e escolher uma rede não a liga.
+- Campo que o roteador não informa ou marca como somente leitura: o pedido é recusado com a explicação e **nada é enviado**.
+- O servidor confere se cada caminho pertence ao roteador e se o roteador é do provedor logado.
+- Situação de cada comando:
+  - **Criado:** registrado no ACS;
+  - **Aguardando contato:** HTTP 202 do GenieACS, ou seja, tarefa agendada e não alteração feita; ela vai no próximo inform, a cada 5 min;
+  - **Enviado:** o roteador recebeu a tarefa;
+  - **Confirmado:** a leitura posterior do roteador mostrou o valor novo;
+  - **Erro:** o motivo da recusa aparece e a tarefa sai da fila.
+
+  Os comandos ficam em `dados/comandos-wifi.json` (os últimos 20 por roteador), **sem senhas**. A senha não volta na leitura (TR-069), então um comando só de senha é confirmado quando a tarefa termina sem recusa.
+- **Padronização opcional dos nomes** (botão "Padrão dos nomes", por provedor, desligada por padrão):
+  - prefixo e separador (ex.: `TEC` + `_`);
+  - letras: manter, TUDO MAIÚSCULO, tudo minúsculo, só a primeira maiúscula ou só a primeira minúscula (as demais preservadas);
+  - opção de aplicar as letras também ao prefixo;
+  - prévia do nome final e limite de 32 bytes UTF-8;
+  - o prefixo não é duplicado.
+
+  Exemplo: `TEC` + `_` + "Marta Silva" + maiúsculo = `TEC_MARTA SILVA`. Desligada, o nome vai exatamente como digitado. Mudar a preferência não renomeia redes existentes.
+- API do painel do provedor:
+  - `GET /api/provedor/roteadores/:id/redes`;
+  - `POST /api/provedor/roteadores/:id/redes` com `{ redes: [caminhos], nome?, senha?, habilitada? }`;
+  - `POST /api/provedor/roteadores/:id/redes/atualizar`;
+  - `GET` e `PUT /api/provedor/padrao-ssid`.
+
+  A troca antiga (`dmk_wifi_ssid`, rede principal) continua para o app e a integração com o Prisma.
 
 ## Segurança do painel público
 
@@ -106,6 +138,7 @@ O instalador recusa porta ocupada e diz quem está usando; todas podem ser troca
 ## Testes
 
 ```bash
+node testes/teste-redes-wifi.js # redes uma a uma: ZTE H199A com 8 SSIDs, nomes iguais, somente leitura, fila/recusa/confirmação, padronização
 node testes/teste-servidor.js   # painel + GenieACS imitado: separação, ativar/desativar, Wi-Fi, canal, aparelhos, recusa, tickets, integração
 node testes/teste-scripts.js    # parâmetros virtuais contra roteadores TR-098 e TR-181 imitados (IP, canais, aparelhos)
 node testes/teste-seguranca.js  # login, autenticador, bloqueios de conta/IP, anti-CSRF, clientes avulsos e app

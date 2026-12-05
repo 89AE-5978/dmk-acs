@@ -105,10 +105,20 @@ function criarNbi(base) {
      * ex.: atrás de CGNAT; a tarefa roda sozinha no próximo contato dele, em até 5 min).
      */
     async tarefa(idDispositivo, tarefa) {
+      return (await this.tarefaDetalhada(idDispositivo, tarefa)).situacao;
+    },
+
+    /**
+     * Como tarefa(), mas devolve também o id da tarefa no GenieACS: { situacao, tarefa }.
+     * HTTP 200 = o roteador atendeu e executou; 202 = tarefa AGENDADA (fica na fila até o roteador
+     * buscar), não alteração concluída.
+     */
+    async tarefaDetalhada(idDispositivo, tarefa) {
       const caminho = `/devices/${encodeURIComponent(idDispositivo)}/tasks?connection_request&timeout=8000`;
       const r = await pedir('POST', caminho, tarefa, { timeoutMs: 30000 });
-      if (r.status === 200) return 'aplicado';
-      if (r.status !== 202) { await exigirOk(r, 'Enviar comando ao roteador'); return 'na-fila'; }
+      const id = (r.json && r.json._id) || '';
+      if (r.status === 200) return { situacao: 'aplicado', tarefa: id };
+      if (r.status !== 202) { await exigirOk(r, 'Enviar comando ao roteador'); return { situacao: 'na-fila', tarefa: id }; }
 
       // 202 = não terminou. Pode ser roteador que não atendeu (fica na fila) OU roteador que
       // atendeu e RECUSOU o comando (falha gravada no canal da tarefa). No segundo caso o painel
@@ -124,7 +134,26 @@ function criarNbi(base) {
           throw Object.assign(new Error(fraseDaFalha(falha)), { status: 422 });
         }
       }
-      return 'na-fila';
+      return { situacao: 'na-fila', tarefa: id };
+    },
+
+    /** A tarefa ainda está na fila do GenieACS (o roteador não buscou ou não concluiu)? */
+    async tarefaPendente(idTarefa) {
+      const q = encodeURIComponent(JSON.stringify({ _id: idTarefa }));
+      const r = await exigirOk(await pedir('GET', `/tasks/?query=${q}&projection=_id`), 'Consultar tarefa');
+      return Array.isArray(r.json) && r.json.length > 0;
+    },
+    /** Falha gravada para a tarefa (roteador recusou): { _id, frase } ou null. */
+    async falhaDaTarefa(idDispositivo, idTarefa) {
+      const q = encodeURIComponent(JSON.stringify({ _id: `${idDispositivo}:task_${idTarefa}` }));
+      const f = await pedir('GET', `/faults/?query=${q}`);
+      const falha = Array.isArray(f.json) && f.json[0];
+      return falha ? { _id: falha._id, frase: fraseDaFalha(falha) } : null;
+    },
+    /** Tira da fila a tarefa recusada e a falha dela (o comando não fica pendurado no ACS). */
+    async descartarTarefa(idTarefa, idFalha) {
+      await pedir('DELETE', `/tasks/${encodeURIComponent(idTarefa)}`);
+      if (idFalha) await pedir('DELETE', `/faults/${encodeURIComponent(idFalha)}`);
     },
 
     /** Existe um registro com esse _id na coleção (provisions, presets...)? */

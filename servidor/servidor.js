@@ -36,6 +36,7 @@ const { criarSessoes } = require('./lib/sessao');
 const { criarContas } = require('./lib/contas');
 const seg = require('./lib/seguranca');
 const scripts = require('./lib/scripts-genieacs');
+const { criarRedesWifi } = require('./lib/redes-wifi');
 
 const RAIZ = path.resolve(__dirname, '..');
 const VERSAO = (() => { try { return fs.readFileSync(path.join(RAIZ, 'VERSION'), 'utf8').trim(); } catch { return '0.0.0'; } })();
@@ -70,6 +71,7 @@ const banco = criarArmazenamento(CFG.dados);
 const contas = criarContas(CFG.dados);
 const guarda = seg.criarGuarda(CFG.dados);
 const sessoes = criarSessoes(lerSegredo());
+const redesWifi = criarRedesWifi({ nbi, dados: CFG.dados, log });
 
 // Primeiro acesso: enquanto não existe admin, só quem tem este código (no servidor) cria o primeiro.
 // Impede que um estranho que ache o painel na internet crie a conta antes de você.
@@ -411,7 +413,7 @@ const ctx = {
   rota, enviar, arquivo, lerCorpo, ipDe, cookie, definirCookie, exigirSessao, lerSegredo, codigoPrimeiroAcesso,
   roteadoresDaChave, roteadorDaChave, validarWifi, trocarWifi, reiniciar, lerAgora, paraTela, lerClientes, gravarClientes, PROJECAO,
   lerVinculos, gravarVinculos, macNormal, valor,
-  validarCanal, trocarCanal, lerAparelhos, canalAtual,
+  validarCanal, trocarCanal, lerAparelhos, canalAtual, redesWifi,
   enderecoAvulso, chaveAvulso, chaveProvedor,
 };
 

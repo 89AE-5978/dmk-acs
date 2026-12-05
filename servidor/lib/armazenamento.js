@@ -6,6 +6,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { chaveDoEndereco } = require('./scripts-genieacs');
+const NomeSsid = require('../publico/assets/nome-ssid');
 
 const ID_VALIDO = /^[a-z0-9][a-z0-9-]{1,39}$/;
 
@@ -78,6 +79,26 @@ function criarArmazenamento(pastaDados) {
       p.atualizadoEm = new Date().toISOString();
       gravar(dados);
       return p;
+    },
+
+    /** Padronização opcional do nome do Wi-Fi deste provedor (desativada até ele ligar). */
+    padraoSsid(id) {
+      const p = ler().provedores.find((x) => x.id === id);
+      return NomeSsid.normalizarConfig(p && p.padraoSsid);
+    },
+    /** Grava só a preferência: nenhuma rede existente é renomeada por isso. */
+    gravarPadraoSsid(id, entrada) {
+      const dados = ler();
+      const p = dados.provedores.find((x) => x.id === id);
+      if (!p) return null;
+      const c = NomeSsid.normalizarConfig(entrada);
+      if (c.ativo && !c.prefixo && !c.separador && c.capitalizacao === 'manter') throw new Erro400('Com a padronização ligada, informe um prefixo ou escolha uma capitalização.', 'prefixo');
+      if (/[\u0000-\u001F\u007F]/.test(c.prefixo + c.separador)) throw new Erro400('O prefixo tem um caractere inválido.', 'prefixo');
+      if (NomeSsid.bytes(c.prefixo + c.separador) > 24) throw new Erro400('Prefixo e separador longos demais: sobram poucos caracteres para o nome (limite do Wi-Fi: 32 bytes).', 'prefixo');
+      p.padraoSsid = c;
+      p.atualizadoEm = new Date().toISOString();
+      gravar(dados);
+      return c;
     },
 
     remover(id) {

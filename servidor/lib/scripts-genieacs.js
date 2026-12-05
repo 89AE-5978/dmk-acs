@@ -84,6 +84,25 @@ declare("VirtualParameters.dmk_wan_mac", {value: cinco});
 declare("VirtualParameters.dmk_canal_24", {value: cinco});
 declare("VirtualParameters.dmk_canal_5", {value: cinco});
 // dmk_aparelhos NAO entra aqui: a lista de aparelhos e lida so quando alguem abre a tela (pesada).
+
+// 3) Redes Wi-Fi uma a uma (painel do provedor escolhe a rede pelo caminho real): nome e estado a cada
+// 5 minutos; caminhos, campo de senha e o que e gravavel a cada hora. Senha: so o caminho, nunca o valor.
+// So a arvore do modelo do roteador (ver raizDoModelo).
+const hora = Date.now(3600000);
+if (raiz === "Device") {
+  declare("Device.WiFi.SSID.*.SSID", {path: hora, writable: hora, value: cinco});
+  declare("Device.WiFi.SSID.*.Enable", {path: hora, writable: hora, value: cinco});
+  declare("Device.WiFi.SSID.*.LowerLayers", {path: hora, value: hora});
+  declare("Device.WiFi.Radio.*.OperatingFrequencyBand", {path: hora, value: hora});
+  declare("Device.WiFi.AccessPoint.*.SSIDReference", {path: hora, value: hora});
+  for (const k of ["KeyPassphrase", "PreSharedKey"]) declare("Device.WiFi.AccessPoint.*.Security." + k, {path: hora, writable: hora});
+} else {
+  const w = "InternetGatewayDevice.LANDevice.1.WLANConfiguration.*.";
+  declare(w + "SSID", {path: hora, writable: hora, value: cinco});
+  declare(w + "Enable", {path: hora, writable: hora, value: cinco});
+  for (const k of ["KeyPassphrase", "PreSharedKey.1.KeyPassphrase", "PreSharedKey.1.PreSharedKey"]) declare(w + k, {path: hora, writable: hora});
+  for (const k of ["Channel", "PossibleChannels", "Standard"]) declare(w + k, {path: hora, value: hora});
+}
 `;
 
 // Redes Wi-Fi "principais": a de menor numero com nome e as outras com o MESMO nome
