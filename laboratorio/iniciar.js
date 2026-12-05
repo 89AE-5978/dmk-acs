@@ -75,7 +75,8 @@ function iniciarProcesso(nome, arquivo, env) {
 
   // 3) Painel DMK ACS em modo simulação
   log('painel DMK ACS…');
-  iniciarProcesso('painel', path.join(AQUI, '..', 'servidor', 'servidor.js'), {
+  // LAB_PAINEL: outro servidor.js (ex.: versão anterior, para testar atualização e retorno)
+  iniciarProcesso('painel', process.env.LAB_PAINEL || path.join(AQUI, '..', 'servidor', 'servidor.js'), {
     DMK_ACS_MODO: 'simulacao', DMK_ACS_PORTA: PORTAS.painel, DMK_ACS_NBI: `http://127.0.0.1:${PORTAS.nbi}`,
     DMK_ACS_DADOS: path.join(DADOS, 'painel'), DMK_ACS_ENDERECO_AVULSOS: `http://127.0.0.1:${PORTAS.cwmp}`, DMK_ACS_ONLINE_MIN: 11,
   });

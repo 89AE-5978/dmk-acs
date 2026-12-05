@@ -1,4 +1,4 @@
-# DMK ACS — integração com o DMK Prisma (API v1.5)
+# DMK ACS — integração com o DMK Prisma (API v1.6)
 
 Documento de referência para quem programa o lado do **DMK Prisma**. O DMK ACS gerencia os roteadores
 dos clientes por TR-069 (GenieACS por baixo) e o Prisma distribui o módulo para os provedores dele.
@@ -52,6 +52,8 @@ DMK Prisma (Central e empresas) ──HTTP local──> http://127.0.0.1:7580/ap
 | PUT | `/api/integracao/provedores/:id/clientes` | Nomes na lista do módulo: `{ clientes: { "login.pppoe": "NOME" } }` — **substitui** a lista (até 5 MB) |
 | POST | `/api/integracao/ticket` | Link de entrada: `{ papel:"provedor", provedor:id, nome:"Operador" }` ou `{ papel:"central", nome }` → `{ caminho:"entrar?ticket=…" }` |
 | GET | `/api/integracao/roteador?provedor=id&pppoe=login` | Roteador do assinante: `{ id, serial, fabricante, modelo, versao, pppoe, cliente, vinculo, mac, ssid, ip, canal24, canal5, ultimoContato, online }`. Aceita também `&mac=&ip=&cliente=&nome=` (ver **Quem é o cliente**) |
+| GET | `/api/integracao/inventario?provedor=id&pppoe=login` | Inventário do roteador do cliente (somente leitura; aceita `mac`, `ip`, `cliente` como em `/roteador`): `{ id, modeloDados, resumo, estado, equipamento, wans[], lan, wifi[], coleta }`. Cada valor vem como `{ v, sit, origem, lidoEm }` (`sit`: `ok`, `desatualizado`, `nao-informado`, `nao-coletado`). Sem credenciais e sem dados de gerência |
+| POST | `/api/integracao/inventario/atualizar` | `{ provedor, pppoe }` (ou `mac`, `ip`, `cliente`) → `{ situacao: "aplicado" ou "na-fila", texto, inventario }`. Na fila: `inventario.coleta.pendente` diz que aguarda o próximo contato |
 | GET | `/api/integracao/provedores/:id/roteadores` | Todos os roteadores do provedor, no mesmo formato (para escolher na mão o roteador de um cliente) |
 | POST | `/api/integracao/vincular` | Vínculo na mão: `{ provedor, roteador: id, cliente, pppoe?, nome? }`. 409 se o roteador já é de outro cliente ou está com o PPPoE de outro login |
 | POST | `/api/integracao/desvincular` | `{ provedor, cliente }` → `{ ok, desfeitos }` |

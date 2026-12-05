@@ -1,0 +1,67 @@
+# Histórico de versões do DMK ACS
+
+A versão em uso fica em `VERSION`. O atualizador da VPS (`vps/atualizar.sh`) compara essa versão com a do GitHub,
+testa a nova (`testes/teste-*.js`) antes de trocar e recusa versão mais antiga sem `--voltar`.
+Procedimento de cada atualização com mudança de comportamento: `docs/ATUALIZACAO-<versão>.md`.
+
+## 1.6.0 — múltiplos SSIDs, padronização de nomes, inventário e vínculo por MAC/IP
+
+**Redes Wi-Fi uma a uma (vários SSIDs)**
+- Lista todas as redes que o roteador informa, pelo caminho real (TR-098 `WLANConfiguration.N` e TR-181
+  `WiFi.SSID.N`; senha no `AccessPoint` cujo `SSIDReference` aponta para a rede). Sem limite de quantidade.
+- Edita nome, senha (em branco mantém) e habilitado/desabilitado só das redes marcadas e só os campos
+  alterados. Nunca escolhe rede pelo número nem por ter o mesmo nome. Campo ausente ou somente leitura:
+  recusa com a explicação, sem enviar nada.
+- Comandos acompanhados: criada → aguardando contato (HTTP 202 = agendado) → enviada → confirmada pela
+  leitura posterior do roteador | erro. Senha nunca em resposta, log, auditoria ou arquivo.
+
+**Padronização opcional dos nomes (por provedor, desligada por padrão)**
+- Prefixo + separador, 5 modos de letras (manter, maiúsculo, minúsculo, só a primeira maiúscula/minúscula
+  preservando o resto), escolha de aplicar também no prefixo, prévia do nome final, sem prefixo duplicado,
+  limite de 32 bytes UTF-8. Gravar a preferência não renomeia rede nenhuma.
+
+**Inventário do roteador (somente leitura)**
+- Equipamento (fabricante, modelo, classe, descrição, serial, hardware, firmware, tempo ligado, último
+  reinício, horário/fuso, ID no ACS, último contato), MACs separados por WAN/LAN/Wi-Fi.
+- Todas as conexões WAN: tipo (PPPoE, DHCP/IPoE, IP estático, bridge), estados administrativo/link/
+  conexão, IPv4/IPv6, máscara, gateway, DNS, usuário PPPoE (nunca a senha), MAC, MTU, serviços,
+  interface do TR-069, VLAN e prioridade 802.1p ("sem VLAN" x "informação indisponível"), velocidade e
+  contadores. Seletor quando há várias WANs.
+- LAN (IP, DHCP, portas) e redes Wi-Fi em leitura.
+- Contato com o ACS x WAN ativa x acesso à internet (sempre "não verificado": o ACS não testa navegação).
+- Tipo, VLAN, frequência e WAN principal só por dados do equipamento (nunca pelo nome/número):
+  `ConnectionType`, `AddressingType`, `DHCPv4.Client`, cadeia `LowerLayers`, `Upstream`,
+  `Layer3Forwarding.DefaultConnectionService`, rota padrão. Sem dado: "Não informado pelo equipamento"
+  ou "Ainda não coletado".
+- Coleta no GenieACS em 3 provisions próprias (`dmk-inv-*`), só leitura e lista branca de nomes (padrão e
+  de fabricante), nunca valor de credencial; dados estáveis a cada 6 h, estado e contadores a cada 30 min;
+  "Atualizar inventário" com aviso quando fica para o próximo contato.
+- Abas no painel do provedor e na Central (Central vê também a gerência: endereço do ACS e connection
+  request). API para o DMK Prisma: `/api/integracao/inventario`.
+
+**Vínculo do roteador ao cliente por PPPoE, MAC ou IP** (a 1.5.0 que só existia localmente)
+- Parâmetro `dmk_wan_mac`; vínculo fixo por cliente (`dados/vinculos.json`); API aceita `pppoe`, `mac`,
+  `ip`, `cliente`; rotas `provedores/:id/roteadores`, `vincular` e `desvincular`.
+
+**Migração**: nenhuma rede é renomeada e nenhum comando de configuração é enviado a roteador na instalação
+ou atualização; preferências novas começam desligadas; provedores, clientes, vínculos, contas, segredos e
+o banco do GenieACS são preservados.
+
+## 1.4.2 — atualizador recusa versão mais antiga
+- `atualizar.sh` recusa versão do GitHub mais antiga que a em uso, mesmo com `--forcar`; retorno de
+  propósito com `--voltar`.
+
+## 1.4.1 — Intelbras W4-300F sem login PPPoE ("Invalid arguments")
+- Scripts e provision `inform` só consultam a árvore do modelo do roteador (pedido da raiz recusado com 9003).
+- Falhas antigas limpas ao ligar; mensagens de falha em português com o campo recusado; laboratório TR-069.
+
+## 1.4.0 — personalização
+- Tela de abertura, ícones, barra do navegador verde, manifesto do painel, prévia de compartilhamento.
+
+## 1.3.0 — canal do Wi-Fi, aparelhos conectados e IP de internet
+
+## 1.2.0 — API de integração para o DMK Prisma
+
+## 1.1.x — painel público com login seguro, clientes avulsos e app DMK Wi-Fi; comando único na VPS
+
+## 1.0.0 — painel Central/provedor, scripts GenieACS, instalador/atualizador/removedor

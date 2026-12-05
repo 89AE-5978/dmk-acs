@@ -82,6 +82,38 @@ Na ficha do roteador, a aba Wi-Fi lista **todas** as redes que ele informa, pelo
 
   A troca antiga (`dmk_wifi_ssid`, rede principal) continua para o app e a integração com o Prisma.
 
+## Inventário do roteador (somente leitura)
+
+Na ficha do roteador, as abas **Resumo, Internet/WAN, Equipamento, LAN e Diagnóstico** mostram o que o
+equipamento informa. Na Central, um clique no roteador (lista do provedor) abre o mesmo inventário com os
+dados de gerência (endereço do ACS e connection request), que o provedor não vê.
+
+- **Equipamento**: fabricante, modelo, classe, descrição, serial, hardware, firmware, tempo ligado, último
+  reinício (estimado pelo tempo ligado, ou o campo do fabricante), horário e fuso, ID no ACS, último contato;
+  MACs separados por WAN, LAN e Wi-Fi, cada um com a interface de origem.
+- **Internet/WAN**: todas as conexões (seletor quando há várias), com tipo, estados administrativo/link/
+  conexão, IPv4/IPv6, máscara/prefixo, gateway, DNS, usuário PPPoE (nunca a senha), MAC, MTU, serviços
+  (INTERNET, TR069, IPTV, VoIP...), se é a do gerenciamento TR-069, VLAN e prioridade 802.1p, velocidade
+  e contadores. "Sem VLAN" só quando o equipamento informa; sem parâmetro de VLAN é "informação indisponível".
+- **Estado**: contato com o ACS, WAN ativa e acesso à internet são mostrados separados. O ACS não testa
+  navegação, então "acesso à internet" é sempre **não verificado** (com os indícios).
+- **Sem dado**: "Não informado pelo equipamento" (o objeto já foi listado e não tem o dado) ou "Ainda não
+  coletado" (aguardando o próximo contato); dado velho aparece com "lido há…". Passe o mouse para ver o
+  parâmetro de origem e a hora da leitura.
+- **Nada é deduzido pelo nome ou número da interface**: tipo (`ConnectionType`, `AddressingType`,
+  `DHCPv4.Client`), VLAN (parâmetros de VLAN ou `VLANTermination` na cadeia `LowerLayers`), WAN principal
+  (`Layer3Forwarding.DefaultConnectionService` no TR-098, rota padrão no TR-181), WAN x LAN (`Upstream` da
+  porta física no TR-181), frequência (banda, canais possíveis ou canal informados).
+- **Coleta** (`servidor/lib/inventario-genieacs.js`): 3 provisions próprias (`dmk-inv-equipamento`, `-wan`,
+  `-lan`), cada uma no seu canal; só leitura; só a árvore do modelo; lista branca de nomes (padrão e do
+  fabricante, ex.: `X_..._VLAN`, `X_..._ServiceList`); nome com cara de credencial nunca tem o valor lido.
+  Caminhos e dados estáveis a cada 6 h; estado, IP e contadores a cada 30 min. "Atualizar inventário" pede a
+  leitura do que o roteador já informou; sem atender na hora, fica na fila e a tela avisa.
+- API: `GET /api/provedor/roteadores/:id/inventario` (+ `POST .../inventario/atualizar`),
+  `/api/central/roteadores/:id/inventario`, `GET /api/integracao/inventario?provedor=..&pppoe=..`
+  (+ `POST /api/integracao/inventario/atualizar`).
+- O que cada modelo do laboratório informa: [docs/INVENTARIO-MODELOS.md](docs/INVENTARIO-MODELOS.md).
+
 ## Segurança do painel público
 
 - Senha em **scrypt** (sal aleatório), nunca em texto; regra de senha forte (10+ e 3 tipos de caractere).
@@ -138,6 +170,7 @@ O instalador recusa porta ocupada e diz quem está usando; todas podem ser troca
 ## Testes
 
 ```bash
+node testes/teste-inventario.js # inventário: TR-098 com 4 WANs/VLAN, TR-181 PPPoE+VLAN+IPv6, sem dados, isolamento, perfis, fila, sem credenciais
 node testes/teste-redes-wifi.js # redes uma a uma: ZTE H199A com 8 SSIDs, nomes iguais, somente leitura, fila/recusa/confirmação, padronização
 node testes/teste-servidor.js   # painel + GenieACS imitado: separação, ativar/desativar, Wi-Fi, canal, aparelhos, recusa, tickets, integração
 node testes/teste-scripts.js    # parâmetros virtuais contra roteadores TR-098 e TR-181 imitados (IP, canais, aparelhos)
