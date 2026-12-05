@@ -78,6 +78,7 @@
     // Inventário (somente leitura): Resumo, Internet/WAN, Equipamento, LAN e Diagnóstico
     const inv = DMK.inventario.criar({ url: `../api/provedor/roteadores/${encodeURIComponent(r.id)}/inventario`, rodape: () => j.rodape, botoes: () => [botaoReiniciar()], tratarErro });
     const j = abrirJanela({
+      tamanho: 'ficha',
       icone: 'roteador', titulo: r.cliente || r.pppoe || r.serial,
       sub: `${r.modelo} · ${r.online ? 'online' : 'offline'} · último contato ${haQuanto(r.ultimoContato)}`,
       abas: [
@@ -105,7 +106,12 @@
 
       const topo = el(`<div class="redes-topo"><div><strong>Redes Wi-Fi do roteador</strong><small class="fraco" data-lido></small></div></div>`);
       const atualizar = el(`<button type="button" class="btn">${ic('atualizar')}<span>Atualizar lista</span></button>`);
-      topo.append(atualizar);
+      // Atalho para o prefixo/padrão dos nomes (o mesmo do botão "Padrão de nomes" do topo da lista)
+      const padrao = el(`<button type="button" class="btn">${ic('etiqueta')}<span>Padrão de nomes</span></button>`);
+      padrao.addEventListener('click', () => abrirPadrao(() => { if (j.abaAtual === 'wifi') j.irPara('wifi'); }));
+      const botoesTopo = el('<div class="redes-topo-botoes"></div>');
+      botoesTopo.append(padrao, atualizar);
+      topo.append(botoesTopo);
       const escolha = el('<label class="rotulo inteiro"><span>Rede a editar</span></label>');
       const seletorRede = DMK.seletor([], '', (v) => { sel.clear(); if (v) sel.add(v); desenharTabela(); prepararFormulario(); });
       escolha.append(seletorRede.el, el('<small class="ajuda">Para aplicar a mesma alteração em outras redes, marque cada uma na lista.</small>'));
@@ -329,7 +335,7 @@
   }
 
   // Padronização opcional dos nomes do Wi-Fi (por provedor). Gravar não renomeia nenhuma rede existente.
-  async function abrirPadrao() {
+  async function abrirPadrao(aoSalvar) {
     let c;
     try { c = await api('GET', '../api/provedor/padrao-ssid'); } catch (e) { return tratarErro(e); }
     const N = DMKNomeSsid;
@@ -367,7 +373,7 @@
     const salvar = el(`<button type="button" class="btn primario">${ic('salvar')}<span>Salvar padrão</span></button>`);
     salvar.addEventListener('click', async () => {
       botaoCarregando(salvar, true);
-      try { await api('PUT', '../api/provedor/padrao-ssid', atual()); avisar('Padrão salvo', 'Vale para os próximos nomes enviados. Nenhuma rede foi renomeada.'); j.fechar(); }
+      try { await api('PUT', '../api/provedor/padrao-ssid', atual()); avisar('Padrão salvo', 'Vale para os próximos nomes enviados. Nenhuma rede foi renomeada.'); j.fechar(); aoSalvar?.(); }
       catch (e) { botaoCarregando(salvar, false); if (!(e.campo && erroNoCampo(form, e.campo, e.message))) tratarErro(e); }
     });
     j.rodape.append(cancelar, salvar);

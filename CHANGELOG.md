@@ -4,6 +4,13 @@ A versão em uso fica em `VERSION`. O atualizador da VPS (`vps/atualizar.sh`) co
 testa a nova (`testes/teste-*.js`) antes de trocar e recusa versão mais antiga sem `--voltar`.
 Procedimento de cada atualização com mudança de comportamento: `docs/ATUALIZACAO-<versão>.md`.
 
+## 1.6.1 — ajustes de tela da ficha do roteador
+- Ficha do roteador (provedor e Central) sempre grande, com altura fixa: não encolhe quando a aba tem pouco
+  conteúdo; as abas quebram em linhas em vez de ficarem escondidas ("Diagnóstico" aparecia cortado).
+- Corrigido: ao trocar de aba enquanto outra ainda carregava (ex.: Aparelhos), o conteúdo dela aparecia
+  na aba nova. Agora cada aba desenha no seu próprio quadro.
+- Aba Wi-Fi ganha o botão "Padrão de nomes" (prefixo, separador e letras), o mesmo do topo da lista.
+
 ## 1.6.0 — múltiplos SSIDs, padronização de nomes, inventário e vínculo por MAC/IP
 
 **Redes Wi-Fi uma a uma (vários SSIDs)**

@@ -134,7 +134,7 @@
   function abrirInventario(r) {
     if (!r) return;
     const inv = DMK.inventario.criar({ url: `../api/central/roteadores/${encodeURIComponent(r.id)}/inventario`, rodape: () => k.rodape, tratarErro });
-    const k = abrirJanela({ icone: 'roteador', titulo: r.cliente || r.pppoe || r.serial, sub: `${r.fabricante || ''} ${r.modelo || ''} · ${r.online ? 'online' : 'offline'}`, abas: inv.abas, rodape: ' ' });
+    const k = abrirJanela({ tamanho: 'ficha', icone: 'roteador', titulo: r.cliente || r.pppoe || r.serial, sub: `${r.fabricante || ''} ${r.modelo || ''} · ${r.online ? 'online' : 'offline'}`, abas: inv.abas, rodape: ' ' });
     k.irPara('inv-resumo');
   }
 
