@@ -4,6 +4,21 @@ A versão em uso fica em `VERSION`. O atualizador da VPS (`vps/atualizar.sh`) co
 testa a nova (`testes/teste-*.js`) antes de trocar e recusa versão mais antiga sem `--voltar`.
 Procedimento de cada atualização com mudança de comportamento: `docs/ATUALIZACAO-<versão>.md`.
 
+## 1.7.0 — redes principais do roteador (2,4 e 5 GHz)
+- Na aba Wi-Fi da ficha o provedor marca, por roteador, a rede principal de 2,4 GHz e a de 5 GHz.
+  5 GHz **unificada** (mesmo nome do 2,4) ou **separada** (nome + sufixo, ex.: "MARIA 5G"; com o padrão
+  de nomes ligado usa o separador dele: "TEC_MARIA_5G"). A senha vai igual para as duas.
+- Com as redes marcadas, a troca de Wi-Fi feita pelo **DMK Prisma** (cliente na central do assinante ou operador no contrato,
+  `/api/integracao/wifi`)
+  e do painel vai só para elas, com o padrão de nomes do provedor, e é acompanhada até a leitura do
+  roteador confirmar. Nenhuma outra rede muda (nem as de mesmo nome).
+- A ficha já abre com as redes principais selecionadas ("Enviar para as principais"); a lista mostra o
+  nome da rede principal na coluna Wi-Fi.
+- Marcar não envia nada ao roteador e não habilita rede desabilitada. Rede marcada que sumiu do roteador:
+  a troca é recusada sem enviar nada. Sem marcação: o comportamento de antes (primeira rede com nome +
+  as de mesmo nome). Marcação por provedor (outro provedor não vê nem usa). Clientes avulsos (app DMK
+  Wi-Fi) seguem como antes.
+
 ## 1.6.1 — ajustes de tela da ficha do roteador
 - Ficha do roteador (provedor e Central) sempre grande, com altura fixa: não encolhe quando a aba tem pouco
   conteúdo; as abas quebram em linhas em vez de ficarem escondidas ("Diagnóstico" aparecia cortado).

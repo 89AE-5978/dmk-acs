@@ -6,7 +6,7 @@
  */
 module.exports = function rotasIntegracao(ctx) {
   const { rota, enviar, lerCorpo, banco, sessoes, CFG, VERSAO, Erro400, definirCookie, chaveProvedor, nbi, validarWifi, trocarWifi, reiniciar, guarda, log,
-    contas, estadoAcs, PROJECAO, paraTela, lerClientes, gravarClientes, validarCanal, trocarCanal, lerAparelhos,
+    contas, estadoAcs, PROJECAO, paraTela, comPrincipais, lerClientes, gravarClientes, validarCanal, trocarCanal, lerAparelhos,
     lerVinculos, gravarVinculos, macNormal, valor } = ctx;
 
   rota('GET', '/entrar', async (req, res, m, url) => {
@@ -192,7 +192,7 @@ module.exports = function rotasIntegracao(ctx) {
     exigirIntegracao(req);
     const p = provedorAtivoDe({ provedor: m[1] });
     const docs = await nbi.dispositivos({ _tags: chaveProvedor(p) }, PROJECAO);
-    enviar(res, 200, docs.slice(0, 5000).map((d) => telaDo(p, d)));
+    enviar(res, 200, await comPrincipais(docs.slice(0, 5000).map((d) => telaDo(p, d)), p.id));
   });
   // Vínculo na mão: { provedor, roteador (id), cliente, pppoe?, nome? }. Recusa roteador já ligado a outro
   // cliente ou com o login PPPoE de outro cliente (desvincule antes).
@@ -232,7 +232,7 @@ module.exports = function rotasIntegracao(ctx) {
     exigirIntegracao(req);
     const p = provedorAtivoDe({ provedor: url.searchParams.get('provedor') });
     const doc = await roteadorDoCliente(p, url.searchParams);
-    enviar(res, 200, telaDo(p, doc));
+    enviar(res, 200, (await comPrincipais([telaDo(p, doc)], p.id))[0]);
   });
   // Inventário do roteador do cliente (somente leitura, sem credenciais nem dados de gerência):
   // ?provedor=starnet&pppoe=joao.silva (ou mac/ip/cliente, como em /roteador)
@@ -292,7 +292,7 @@ module.exports = function rotasIntegracao(ctx) {
     const doc = await roteadorDoCliente(p, d);
     const wifi = validarWifi(d.ssid, d.senha);
     guarda.registrar('integracao-wifi', { provedor: p.id, roteador: doc._id });
-    enviar(res, 200, { situacao: await trocarWifi(doc._id, wifi) });
+    enviar(res, 200, { situacao: await trocarWifi(doc._id, wifi, { dono: p.id, por: 'DMK Prisma', padrao: banco.padraoSsid(p.id) }) });
   });
 
   if (CFG.simulacao) {

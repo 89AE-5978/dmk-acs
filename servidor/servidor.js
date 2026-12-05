@@ -210,11 +210,33 @@ function paraTela(doc, clientes = {}, vinculos = {}) {
   };
 }
 
+/**
+ * Roteadores com redes principais marcadas (pelo dono): o "Wi-Fi" da tela passa a ser o nome da rede
+ * principal (2,4 GHz; sem ela, a de 5 GHz), lido do roteador, em vez da primeira rede com nome.
+ */
+async function comPrincipais(lista, dono) {
+  if (!dono || !lista.length) return lista;
+  const todas = redesWifi.lerTodasPrincipais();
+  const marcados = lista.filter((r) => todas[r.id] && todas[r.id].dono === dono);
+  if (!marcados.length) return lista;
+  const campo = (r) => `${todas[r.id].r24 || todas[r.id].r5}.SSID`;
+  try {
+    const docs = await nbi.dispositivos({ _id: { $in: marcados.map((r) => r.id) } }, ['_id', ...new Set(marcados.map(campo))]);
+    const porId = new Map(docs.map((d) => [d._id, d]));
+    for (const r of marcados) {
+      r.redesPrincipais = true;
+      const v = porId.has(r.id) ? valor(porId.get(r.id), campo(r)) : '';
+      if (v) r.ssid = v;
+    }
+  } catch (e) { log(`Redes principais: leitura dos nomes falhou: ${e.message}`); }
+  return lista;
+}
+
 /** Roteadores com a marca (tag) dada, prontos para a tela. */
-async function roteadoresDaChave(chave, clientes = lerClientes(), vinculos = {}) {
+async function roteadoresDaChave(chave, clientes = lerClientes(), vinculos = {}, dono = '') {
   if (!chave) return [];
   const docs = await nbi.dispositivos({ _tags: chave }, PROJECAO);
-  return docs.map((d) => paraTela(d, clientes, vinculos));
+  return comPrincipais(docs.map((d) => paraTela(d, clientes, vinculos)), dono);
 }
 
 /** Confere que o roteador tem MESMO essa marca antes de qualquer comando. */
@@ -288,7 +310,21 @@ async function lerAparelhos(id) {
   return { situacao, lidoEm: n && n._timestamp ? new Date(n._timestamp).toISOString() : '', aparelhos };
 }
 
-async function trocarWifi(id, { ssid, senha }) {
+/**
+ * Troca "o Wi-Fi" do roteador (app, DMK Prisma, painel). Com redes principais marcadas pelo dono, vai
+ * só para elas (5 GHz igual ou com sufixo; padrão de nomes do provedor) e o comando é acompanhado
+ * até a leitura confirmar. Sem marcação: como sempre (rede principal + as de mesmo nome).
+ */
+async function trocarWifi(id, { ssid, senha }, { dono = '', por = '', padrao = null } = {}) {
+  if (dono && redesWifi.principais(dono, id)) {
+    try {
+      const c = await redesWifi.alterar({ dono, por, id, pedido: { principais: true, nome: ssid, senha }, padraoNome: padrao });
+      return c.estado === 'aguardando' ? 'na-fila' : 'aplicado';
+    } catch (e) {
+      if (e.nada) return 'aplicado';   // já estava assim
+      throw e;
+    }
+  }
   const valores = [['VirtualParameters.dmk_wifi_ssid', ssid, 'xsd:string']];
   if (senha) valores.push(['VirtualParameters.dmk_wifi_senha', senha, 'xsd:string']);
   return nbi.tarefa(id, { name: 'setParameterValues', parameterValues: valores });
@@ -297,7 +333,7 @@ const reiniciar = (id) => nbi.tarefa(id, { name: 'reboot' });
 async function lerAgora(id, provedor) {
   const situacao = await nbi.tarefa(id, { name: 'getParameterValues', parameterNames: ['VirtualParameters.dmk_pppoe', 'VirtualParameters.dmk_wifi_ssid', 'VirtualParameters.dmk_wan_ip', 'VirtualParameters.dmk_wan_mac', 'VirtualParameters.dmk_canal_24', 'VirtualParameters.dmk_canal_5'] });
   const [doc] = await nbi.dispositivos({ _id: id }, PROJECAO);
-  return { situacao, roteador: doc ? paraTela(doc, lerClientes(provedor), lerVinculos(provedor)) : null };
+  return { situacao, roteador: doc ? (await comPrincipais([paraTela(doc, lerClientes(provedor), lerVinculos(provedor))], provedor))[0] : null };
 }
 
 // Endereço do ACS de um cliente avulso: <base>/c/<CÓDIGO>
@@ -415,7 +451,7 @@ function origemConfere(req) {
 const ctx = {
   CFG, VERSAO, log, nbi, banco, contas, guarda, sessoes, seg, scripts, estadoAcs, Erro400,
   rota, enviar, arquivo, lerCorpo, ipDe, cookie, definirCookie, exigirSessao, lerSegredo, codigoPrimeiroAcesso,
-  roteadoresDaChave, roteadorDaChave, validarWifi, trocarWifi, reiniciar, lerAgora, paraTela, lerClientes, gravarClientes, PROJECAO,
+  roteadoresDaChave, roteadorDaChave, validarWifi, trocarWifi, comPrincipais, reiniciar, lerAgora, paraTela, lerClientes, gravarClientes, PROJECAO,
   lerVinculos, gravarVinculos, macNormal, valor,
   validarCanal, trocarCanal, lerAparelhos, canalAtual, redesWifi,
   enderecoAvulso, chaveAvulso, chaveProvedor,

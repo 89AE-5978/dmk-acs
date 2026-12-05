@@ -6,7 +6,8 @@
  * Cenários: ZTE H199A (TR-098) com oito SSIDs, nomes iguais e diferentes, redes desligadas, campo
  * somente leitura; TR-181 com AccessPoint fora da ordem dos SSIDs; roteador com uma rede só; tarefa
  * na fila (HTTP 202), recusada e aplicada na hora (HTTP 200) com confirmação pela leitura; isolamento
- * entre provedores; padronização dos nomes; senha nunca em resposta, log, auditoria ou arquivo.
+ * entre provedores; padronização dos nomes; redes principais (2,4 + 5 GHz unificada ou separada) usadas
+ * pela troca simples do Wi-Fi; senha nunca em resposta, log, auditoria ou arquivo.
  */
 const assert = require('node:assert/strict');
 const http = require('node:http');
@@ -90,7 +91,8 @@ const nbi = http.createServer((req, res) => {
     if (req.method === 'PUT') return res.end();
     if (req.method === 'GET' && u.pathname === '/devices/') {
       const q = JSON.parse(u.searchParams.get('query') || '{}');
-      return json(DISP.filter((d) => (!q._id || d._id === q._id) && (!q._tags || d._tags.includes(q._tags))));
+      const doId = (id) => !q._id || (q._id.$in ? q._id.$in.includes(id) : id === q._id);
+      return json(DISP.filter((d) => doId(d._id) && (!q._tags || d._tags.includes(q._tags))));
     }
     const m = /^\/devices\/([^/]+)\/tasks$/.exec(u.pathname);
     if (req.method === 'POST' && m) {
@@ -294,6 +296,69 @@ function contato(id) {
     r = await ex('GET', url('OUTRO-1'));
     assert.equal(r.json.comandos.length, 0);
     assert.equal((await ex('GET', url('ZTE-1'))).status, 404);
+
+    // ---------------------------------------------------------------- 5) redes principais
+    // Nomes: 5 GHz unificada (igual) ou separada (nome + separador do padrão ou espaço + sufixo)
+    assert.deepEqual(W.nomesPrincipais({ r24: 'a', r5: 'b', modo5: 'separada', sufixo5: '5G' }, 'MARIA', null), { n24: 'MARIA', n5: 'MARIA 5G' });
+    assert.deepEqual(W.nomesPrincipais({ r24: 'a', r5: 'b', modo5: 'separada', sufixo5: '5G' }, 'maria', { ativo: true, prefixo: 'TEC', separador: '_', capitalizacao: 'maiusculo' }), { n24: 'TEC_MARIA', n5: 'TEC_MARIA_5G' });
+    assert.deepEqual(W.nomesPrincipais({ r24: 'a', r5: 'b', modo5: 'igual', sufixo5: '5G' }, 'MARIA', null), { n24: 'MARIA', n5: 'MARIA' });
+    const redesZte = W.redesDoDocumento(DISP[0]).redes;
+    assert.throws(() => W.planejarPrincipais(redesZte, { r24: C(2), r5: C(9), modo5: 'igual', sufixo5: '5G' }, { nome: 'X' }, null), /não aparece mais/, 'rede marcada que sumiu: nada é enviado');
+    assert.throws(() => W.validarPrincipais(redesZte, { r24: C(2), r5: C(2) }), /diferentes/);
+    assert.throws(() => W.validarPrincipais(redesZte, {}), /pelo menos uma/);
+
+    const pr = (id) => `${url(id)}/principais`;
+    const n1 = recebidas.length;
+    assert.equal((await st('PUT', pr('ZTE-1'), { r24: 'InternetGatewayDevice.LANDevice.1.WLANConfiguration.99', r5: C(6) })).status, 400, 'rede que o roteador não tem');
+    assert.equal((await st('PUT', pr('ZTE-1'), { r24: C(2), r5: C(6), sufixo5: 'com espaço' })).status, 400, 'sufixo inválido');
+    r = await st('PUT', pr('ZTE-1'), { r24: C(2), r5: C(6), modo5: 'separada', sufixo5: '5G' });
+    assert.equal(r.status, 200);
+    assert.deepEqual([r.json.principais.r24, r.json.principais.r5, r.json.principais.modo5], [C(2), C(6), 'separada']);
+    assert.equal(recebidas.length, n1, 'marcar as principais não manda nada ao roteador');
+    // Isolamento: outro provedor não marca nem vê
+    assert.equal((await ex('PUT', pr('ZTE-1'), { r24: C(1) })).status, 404);
+    assert.equal((await ex('GET', url('OUTRO-1'))).json.principais, null);
+
+    // Troca simples do Wi-Fi (a mesma do app/DMK Prisma): só a WLAN 2 e a WLAN 6, com o padrão do provedor
+    modo['ZTE-1'] = 'aplica';
+    r = await st('POST', '/api/provedor/roteadores/ZTE-1/wifi', { ssid: 'joao', senha: SENHA });
+    assert.equal(r.status, 200); assert.equal(r.json.situacao, 'aplicado');
+    let ultimo = recebidas.filter((t) => t.id === 'ZTE-1' && t.name === 'setParameterValues').pop();
+    assert.deepEqual(ultimo.parameterValues.map(([c, x]) => [c, c.endsWith('SSID') ? x : '(senha)']), [
+      [`${C(2)}.SSID`, 'TEC_JOAO'], [`${C(2)}.PreSharedKey.1.KeyPassphrase`, '(senha)'],
+      [`${C(6)}.SSID`, 'TEC_JOAO_5G'], [`${C(6)}.PreSharedKey.1.KeyPassphrase`, '(senha)'],
+    ], 'só as redes principais; nenhuma outra (nem as de mesmo nome)');
+    assert.equal(no(DISP[0], `${C(1)}.SSID`)._value, 'MARIA_CASA', 'WLAN 1 intocada');
+    assert.equal(no(DISP[0], `${C(5)}.SSID`)._value, 'MARIA_5G', 'WLAN 5 intocada');
+    r = await st('GET', url('ZTE-1'));
+    assert.equal(r.json.comandos[0].estado, 'confirmada');
+    assert.equal(r.json.comandos[0].nomeFinal, 'TEC_JOAO" e "TEC_JOAO_5G');
+    // A lista mostra o nome da rede principal (não o da primeira rede com nome)
+    r = await st('GET', '/api/provedor/roteadores');
+    assert.equal(r.json.find((x) => x.id === 'ZTE-1').ssid, 'TEC_JOAO');
+    assert.equal(r.json.find((x) => x.id === 'ZTE-1').redesPrincipais, true);
+    // Mesmo nome de novo e sem senha: nada a mudar, sem erro
+    const n2 = recebidas.length;
+    assert.equal((await st('POST', '/api/provedor/roteadores/ZTE-1/wifi', { ssid: 'joao' })).json.situacao, 'aplicado');
+    assert.equal(recebidas.length, n2);
+
+    // Unificada: as duas com o mesmo nome; painel com { principais: true }
+    await st('PUT', pr('ZTE-1'), { r24: C(2), r5: C(6), modo5: 'igual' });
+    r = await st('POST', url('ZTE-1'), { principais: true, nome: 'ana' });
+    assert.equal(r.status, 200);
+    assert.deepEqual(recebidas.filter((t) => t.id === 'ZTE-1' && t.name === 'setParameterValues').pop().parameterValues, [[`${C(2)}.SSID`, 'TEC_ANA', 'xsd:string'], [`${C(6)}.SSID`, 'TEC_ANA', 'xsd:string']]);
+    // Na fila: o app/Prisma recebe "na-fila" e o comando fica acompanhado
+    modo['ZTE-1'] = 'fila';
+    assert.equal((await st('POST', '/api/provedor/roteadores/ZTE-1/wifi', { ssid: 'bia' })).json.situacao, 'na-fila');
+    contato('ZTE-1');
+    assert.equal((await st('GET', url('ZTE-1'))).json.comandos[0].estado, 'confirmada');
+    modo['ZTE-1'] = 'aplica';
+
+    // Sem marcação: volta ao comportamento de antes (parâmetro virtual dmk_wifi_ssid)
+    r = await st('DELETE', pr('ZTE-1'));
+    assert.equal(r.json.principais, null);
+    await st('POST', '/api/provedor/roteadores/ZTE-1/wifi', { ssid: 'CASA' });
+    assert.deepEqual(recebidas.filter((t) => t.id === 'ZTE-1' && t.name === 'setParameterValues').pop().parameterValues, [['VirtualParameters.dmk_wifi_ssid', 'CASA', 'xsd:string']]);
 
     // Senha em lugar nenhum: respostas, log, auditoria, comandos
     const tudo = [respostas.join('\n'), saida.join('\n'), ...fs.readdirSync(pasta).map((f) => { try { return fs.readFileSync(path.join(pasta, f), 'utf8'); } catch { return ''; } })].join('\n');
