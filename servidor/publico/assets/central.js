@@ -268,55 +268,10 @@
       desenhar(rs[0]);
     }
 
-    // Redes do roteador (leitura) + redes principais: deste roteador ou regra do modelo para todos os avulsos
+    // Redes Wi-Fi: o mesmo editor do provedor (nome, senha, habilitar/desabilitar, várias redes de uma vez)
+    // + redes principais deste roteador ou regra do modelo para todos os avulsos
     function redesWifi(corpo, r) {
-      const url = `${urlRot(r)}/redes`;
-      corpo.innerHTML = DMK.carregandoHtml('Lendo as redes do roteador…');
-      const topo = el('<div class="redes-topo"><div><strong>Redes Wi-Fi do roteador</strong><small class="fraco" data-lido></small></div><div class="redes-topo-botoes"></div></div>');
-      const atualizar = el(`<button type="button" class="btn">${ic('atualizar')}<span>Atualizar lista</span></button>`);
-      topo.querySelector('.redes-topo-botoes').append(atualizar);
-      const caixa = el(`<div class="principais-caixa"><span class="principais-ico">${ic('wifi')}</span><div><strong>Redes principais</strong><small class="fraco" data-txt></small></div><div class="principais-botoes"></div></div>`);
-      const marcar = el(`<button type="button" class="btn">${ic('etiqueta')}<span>Marcar redes principais</span></button>`);
-      caixa.querySelector('.principais-botoes').append(marcar);
-      const tabela = el('<div class="tabela-redes" role="list"></div>');
-      let dados = null;
-      function desenhar(x) {
-        dados = x;
-        corpo.innerHTML = '';
-        corpo.append(topo, caixa, tabela);
-        topo.querySelector('[data-lido]').textContent = `${x.modelo ? `${x.modelo} · ` : ''}${x.redes.length} ${x.redes.length === 1 ? 'rede' : 'redes'} · ${x.lidoEm ? `dados de ${dataHora(x.lidoEm)} (${haQuanto(x.lidoEm)})` : 'ainda não lidos'}`;
-        const p = x.principais;
-        const desc = (cam) => { const y = x.redes.find((w) => w.caminho === cam); return y ? `${y.id} (${y.nome || 'sem nome'})` : 'rede que este roteador não tem'; };
-        caixa.classList.toggle('definidas', !!p);
-        marcar.querySelector('span').textContent = p ? 'Alterar' : 'Marcar redes principais';
-        caixa.querySelector('[data-txt]').textContent = p
-          ? `${p.origem === 'modelo' ? `Regra de todos os ${p.modelo}: ` : 'Só deste roteador: '}2,4 GHz ${p.r24 ? desc(p.r24) : 'nenhuma'} · 5 GHz ${p.r5 ? `${desc(p.r5)}, ${p.modo5 === 'separada' ? `nome + "${p.sufixo5}"` : 'mesmo nome'}` : 'não usar'}. O app do cliente muda só estas.`
-          : 'Nenhuma: o app do cliente muda a primeira rede com nome e as de mesmo nome. Marque as redes certas (para este roteador ou para todos do mesmo modelo).';
-        tabela.innerHTML = '';
-        if (!x.redes.length) { tabela.append(el(vazioHtml('Nenhuma rede lida ainda', 'Use "Atualizar lista". Se o roteador não atender agora, as redes chegam no próximo contato dele (até 5 minutos).'))); marcar.disabled = true; return; }
-        marcar.disabled = false;
-        for (const w of x.redes) {
-          const lin = el(`<div class="rede-linha sem-marca" role="listitem"><span class="rede-id mono"></span><span class="rede-nome"><strong></strong><small class="fraco"></small></span>
-            <span class="selo ${w.habilitada === false ? 'desl' : w.habilitada ? 'ok' : 'espera'}">${w.habilitada === false ? 'Desabilitada' : w.habilitada ? 'Habilitada' : 'Estado não informado'}</span></div>`);
-          lin.querySelector('.rede-id').textContent = w.id;
-          lin.querySelector('strong').textContent = w.nome || '(sem nome)';
-          lin.querySelector('small').textContent = w.faixa || 'faixa não informada';
-          if (p && (p.r24 === w.caminho || p.r5 === w.caminho)) {
-            const t = el(`<span class="tag-principal">${ic('ok')}<span></span></span>`);
-            t.querySelector('span').textContent = p.r24 === w.caminho ? 'Principal 2,4 GHz' : 'Principal 5 GHz';
-            lin.querySelector('.rede-nome').append(t);
-            lin.classList.add('marcada');
-          }
-          tabela.append(lin);
-        }
-      }
-      marcar.addEventListener('click', () => dados && DMK.Principais.abrir({ url: `${url}/principais`, roteador: r, dados, aoSalvar: desenhar, paraModelo: true, urlRegras: '../api/central/regras-wifi' }));
-      atualizar.addEventListener('click', async () => {
-        botaoCarregando(atualizar, true);
-        try { const x = await api('POST', `${url}/atualizar`); desenhar(x); avisar(...(x.situacao === 'aplicado' ? ['Lista atualizada', 'Redes lidas do roteador agora.'] : ['Na fila do roteador', 'As redes chegam no próximo contato (até 5 minutos).'])); }
-        catch (e) { tratarErro(e); } finally { botaoCarregando(atualizar, false); }
-      });
-      api('GET', url).then((x) => { if (corpo.isConnected) desenhar(x); }).catch((e) => { corpo.innerHTML = ''; tratarErro(e); });
+      DMK.EditorRedes.desenhar(corpo, { j, r, url: `${urlRot(r)}/redes`, aba: 'redes', paraModelo: true, urlRegras: '../api/central/regras-wifi', quemMuda: 'O app do cliente muda', tratarErro });
     }
 
     async function roteador(corpo) {

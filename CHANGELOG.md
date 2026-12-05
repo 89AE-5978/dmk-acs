@@ -4,6 +4,15 @@ A versão em uso fica em `VERSION`. O atualizador da VPS (`vps/atualizar.sh`) co
 testa a nova (`testes/teste-*.js`) antes de trocar e recusa versão mais antiga sem `--voltar`.
 Procedimento de cada atualização com mudança de comportamento: `docs/ATUALIZACAO-<versão>.md`.
 
+## 1.8.2 — Central: editar as redes Wi-Fi dos clientes avulsos
+- Central → cliente avulso → **Redes Wi-Fi** agora tem o mesmo editor do módulo do provedor: escolher uma ou
+  várias redes (2,4 e 5 GHz), trocar nome e senha, **habilitar ou desabilitar** cada rede, enviar só para as
+  redes principais e acompanhar o comando até a leitura do roteador confirmar ("Últimos comandos").
+- Continua a marcação das redes principais deste roteador ou a regra para todos os roteadores do mesmo modelo.
+- Nova rota `POST /api/central/avulsos/<código>/roteadores/<id>/redes` (só a Central). Senha e nome digitado não
+  vão para o log; o registro de acessos grava "Redes Wi-Fi alteradas" com o cliente avulso, redes e campos.
+- O editor virou um arquivo só (`editor-redes.js`), usado pelo provedor e pela Central: nada muda no provedor.
+
 ## 1.8.1 — app DMK Wi-Fi reorganizado (PC e celular) e Segurança da Central mais enxuta
 Só visual: nada muda no servidor, nos roteadores nem nos dados.
 
