@@ -57,7 +57,7 @@ DMK Prisma (Central e empresas) ──HTTP local──> http://127.0.0.1:7580/ap
 | GET | `/api/integracao/provedores/:id/roteadores` | Todos os roteadores do provedor, no mesmo formato (para escolher na mão o roteador de um cliente) |
 | POST | `/api/integracao/vincular` | Vínculo na mão: `{ provedor, roteador: id, cliente, pppoe?, nome? }`. 409 se o roteador já é de outro cliente ou está com o PPPoE de outro login |
 | POST | `/api/integracao/desvincular` | `{ provedor, cliente }` → `{ ok, desfeitos }` |
-| POST | `/api/integracao/wifi` | `{ provedor, pppoe, ssid, senha? }` → `{ situacao: "aplicado" \| "na-fila" }`. Senha vazia troca só o nome |
+| POST | `/api/integracao/wifi` | `{ provedor, pppoe, ssid, senha? }` → `{ situacao: "aplicado" \| "na-fila" }`. Senha vazia troca só o nome. Roteador com **redes principais** marcadas pelo provedor (1.7.0): muda só a rede principal de 2,4 GHz e a de 5 GHz (5 GHz com o mesmo nome ou nome + sufixo), com o padrão de nomes do provedor aplicado ao `ssid`; sem marcação, como antes |
 | POST | `/api/integracao/canal` | `{ provedor, pppoe, faixa: "24" \| "5", canal: "auto" \| número }` → `{ situacao }` |
 | GET | `/api/integracao/aparelhos?provedor=id&pppoe=login` | Lê do roteador NA HORA quem está conectado: `{ situacao, lidoEm, aparelhos: [{ nome, mac, ip, conexao, wifi }] }` |
 | POST | `/api/integracao/reiniciar` | `{ provedor, pppoe }` → `{ situacao }` |

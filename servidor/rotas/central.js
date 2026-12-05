@@ -76,7 +76,7 @@ module.exports = function rotasCentral(ctx) {
     central(req);
     const p = banco.obter(m[1]);
     if (!p) return enviar(res, 404, { erro: 'Provedor não encontrado.' });
-    enviar(res, 200, await roteadoresDaChave(chaveProvedor(p), lerClientes(p.id), lerVinculos(p.id)));
+    enviar(res, 200, await roteadoresDaChave(chaveProvedor(p), lerClientes(p.id), lerVinculos(p.id), p.id));
   });
 
   // ---------------------------------------------------------------- clientes avulsos

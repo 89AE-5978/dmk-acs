@@ -481,3 +481,15 @@ html[data-theme="dark"] a.btn.primario { color: #062018; }
 .linha-clicavel { cursor: pointer; }
 .linha-clicavel:hover, .linha-clicavel:focus-visible { background: var(--hover); }
 @media (max-width: 720px) { .inv-estados { grid-template-columns: minmax(0, 1fr); } }
+
+/* Redes principais do roteador (aba Wi-Fi) */
+.principais-caixa { display: flex; align-items: center; gap: 12px; padding: 10px 12px; margin-bottom: 10px; border: 1px dashed var(--linha); border-radius: var(--raio); transition: border-color .2s, background .2s; }
+.principais-caixa.definidas { border-style: solid; border-color: color-mix(in srgb, var(--marca) 45%, var(--linha)); background: var(--marca-suave); }
+.principais-caixa > div:not(.principais-botoes) { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
+.principais-caixa small { font-size: 12px; }
+.principais-ico { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 9px; color: var(--marca); background: var(--marca-suave); flex: none; }
+.principais-ico svg { width: 18px; height: 18px; }
+.principais-botoes { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; flex: none; }
+.tag-principal { display: inline-flex; align-items: center; gap: 4px; margin-top: 3px; font-size: 11.5px; font-weight: 600; color: var(--marca); }
+.tag-principal svg { width: 13px; height: 13px; }
+@media (max-width: 640px) { .principais-caixa { flex-wrap: wrap; } .principais-botoes { width: 100%; justify-content: flex-start; } }

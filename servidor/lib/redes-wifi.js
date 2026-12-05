@@ -159,12 +159,17 @@ function planejar(redesDoRoteador, pedido, padraoNome) {
   if (pedido.habilitada === true || pedido.habilitada === false) habilitada = pedido.habilitada;
   else if (pedido.habilitada != null && pedido.habilitada !== '') throw new Erro400('Estado da rede inválido.', 'habilitada');
 
+  return montarPlano(escolhidas.map((r) => ({ r, nome: nomeFinal, senha, habilitada })), { nomeFinal });
+}
+
+/** Valores e alvos de cada rede ({ r, nome|null, senha|'', habilitada|null }); recusa tudo se faltar campo. */
+function montarPlano(itens, extra) {
   const faltas = [];
   const valores = [];
   const alvos = [];
-  for (const r of escolhidas) {
+  for (const { r, nome, senha, habilitada } of itens) {
     const quero = [];
-    if (nomeFinal !== null && nomeFinal !== r.nome) quero.push(['nome', 'nome', nomeFinal, 'xsd:string']);
+    if (nome !== null && nome !== r.nome) quero.push(['nome', 'nome', nome, 'xsd:string']);
     if (habilitada !== null && habilitada !== r.habilitada) quero.push(['habilitada', 'estado (ligar/desligar)', habilitada, 'xsd:boolean']);
     if (senha) quero.push(['senha', 'senha', senha, 'xsd:string']);
     for (const [chave, rotulo, valor, tipo] of quero) {
@@ -176,8 +181,61 @@ function planejar(redesDoRoteador, pedido, padraoNome) {
     }
   }
   if (faltas.length) throw new Erro400(`Nada foi enviado. ${faltas.join('; ')}.`, 'redes');
-  if (!valores.length) throw new Erro400('Nada para alterar: as redes selecionadas já estão assim.', 'redes');
-  return { valores, alvos, nomeFinal };
+  if (!valores.length) throw Object.assign(new Erro400('Nada para alterar: as redes selecionadas já estão assim.', 'redes'), { nada: true });
+  return { valores, alvos, ...extra };
+}
+
+// ---------------------------------------------------------------- redes principais do roteador
+// Marcadas pelo provedor na ficha: a rede de 2,4 GHz e a de 5 GHz que o app do cliente, o DMK Prisma
+// e o painel usam quando alguém troca "o Wi-Fi". 5 GHz com o mesmo nome do 2,4 ("igual") ou com o
+// nome + sufixo ("separada"); a senha é a mesma nas duas. Sem marcação: o comportamento de antes.
+const MODOS_5 = ['igual', 'separada'];
+const SUFIXO_PADRAO = '5G';
+
+/** Confere e limpa a marcação contra as redes que o roteador informou. */
+function validarPrincipais(redesDoRoteador, d) {
+  d = d && typeof d === 'object' ? d : {};
+  const porCaminho = new Map(redesDoRoteador.map((r) => [r.caminho, r]));
+  const r24 = String(d.r24 || ''), r5 = String(d.r5 || '');
+  for (const c of [r24, r5]) if (c && (!CAMINHO_VALIDO.test(c) || !porCaminho.has(c))) throw new Erro400('Essa rede não pertence a este roteador. Atualize a lista e tente de novo.', c === r24 ? 'r24' : 'r5');
+  if (!r24 && !r5) throw new Erro400('Escolha pelo menos uma rede principal (2,4 GHz ou 5 GHz).', 'r24');
+  if (r24 && r24 === r5) throw new Erro400('A rede de 2,4 GHz e a de 5 GHz precisam ser redes diferentes.', 'r5');
+  const modo5 = MODOS_5.includes(d.modo5) ? d.modo5 : 'igual';
+  const sufixo5 = String(d.sufixo5 ?? SUFIXO_PADRAO).trim().slice(0, 10) || SUFIXO_PADRAO;
+  if (!/^[\x21-\x7E]+$/.test(sufixo5)) throw new Erro400('O sufixo do 5 GHz aceita só letras sem acento, números e símbolos comuns, sem espaço.', 'sufixo5');
+  return { r24, r5, modo5, sufixo5 };
+}
+
+/** Nomes finais das redes principais a partir do nome digitado (padrão do provedor + sufixo do 5 GHz). */
+function nomesPrincipais(marc, digitado, padraoNome) {
+  const n24 = NomeSsid.montarNome(String(digitado), padraoNome);
+  if (!marc.r5) return { n24, n5: null };
+  if (marc.modo5 !== 'separada') return { n24, n5: n24 };
+  const p = NomeSsid.normalizarConfig(padraoNome);
+  const sep = p.ativo && p.separador ? p.separador : ' ';
+  return { n24, n5: n24 + sep + marc.sufixo5 };
+}
+
+/** Plano para as redes principais: { nome?, senha?, habilitada? } vai só para as redes marcadas. */
+function planejarPrincipais(redesDoRoteador, marc, pedido, padraoNome) {
+  const porCaminho = new Map(redesDoRoteador.map((r) => [r.caminho, r]));
+  const sumiu = [marc.r24, marc.r5].filter((c) => c && !porCaminho.has(c));
+  if (sumiu.length) throw new Erro400('Uma das redes principais marcadas não aparece mais neste roteador. Marque de novo na aba Wi-Fi do roteador.', 'redes');
+  let nomes = { n24: null, n5: null };
+  if (pedido.nome != null && String(pedido.nome) !== '') {
+    nomes = nomesPrincipais(marc, pedido.nome, padraoNome);
+    for (const n of [nomes.n24, nomes.n5]) { const erro = n === null ? '' : NomeSsid.erroDoNome(n); if (erro) throw new Erro400(erro, 'nome'); }
+  }
+  const senha = pedido.senha == null ? '' : String(pedido.senha);
+  if (senha) validarSenha(senha);
+  let habilitada = null;
+  if (pedido.habilitada === true || pedido.habilitada === false) habilitada = pedido.habilitada;
+  else if (pedido.habilitada != null && pedido.habilitada !== '') throw new Erro400('Estado da rede inválido.', 'habilitada');
+  const itens = [];
+  if (marc.r24) itens.push({ r: porCaminho.get(marc.r24), nome: nomes.n24, senha, habilitada });
+  if (marc.r5) itens.push({ r: porCaminho.get(marc.r5), nome: marc.r24 ? nomes.n5 : nomes.n24, senha, habilitada });
+  const dois = marc.r24 && marc.r5 && nomes.n5 !== null && nomes.n5 !== nomes.n24;
+  return montarPlano(itens, { nomeFinal: dois ? `${nomes.n24}" e "${nomes.n5}` : nomes.n24 });
 }
 
 // ---------------------------------------------------------------- comandos e acompanhamento
@@ -206,6 +264,34 @@ function criarRedesWifi({ nbi, dados, log = () => {} }) {
     const sobra = new Set(doRoteador.slice(0, Math.max(0, doRoteador.length - 20)).map((x) => x.id));
     d.comandos = d.comandos.filter((x) => !sobra.has(x.id));
     gravar(d);
+  }
+
+  // Redes principais: <dados>/redes-principais.json { [roteador]: { dono, r24, r5, modo5, sufixo5, por, em } }
+  const arqPrincipais = path.join(dados, 'redes-principais.json');
+  const lerTodasPrincipais = () => { try { const d = JSON.parse(fs.readFileSync(arqPrincipais, 'utf8')); return d && typeof d === 'object' ? d : {}; } catch { return {}; } };
+  function gravarTodasPrincipais(d) {
+    fs.writeFileSync(arqPrincipais + '.tmp', JSON.stringify(d), { mode: 0o600 });
+    fs.renameSync(arqPrincipais + '.tmp', arqPrincipais);
+  }
+  /** Marcação do roteador para este dono (provedor ou avulso); de outro dono não vale. */
+  function principais(dono, id) {
+    const x = lerTodasPrincipais()[id];
+    return x && x.dono === dono ? { r24: x.r24 || '', r5: x.r5 || '', modo5: x.modo5, sufixo5: x.sufixo5, por: x.por || '', em: x.em || '' } : null;
+  }
+  async function gravarPrincipais({ dono, por, id, dados: d }) {
+    const doc = await documento(id);
+    if (!doc) throw Object.assign(new Error('Roteador não encontrado nesta conta.'), { status: 404 });
+    const { redes } = redesDoDocumento(doc);
+    if (!redes.length) throw new Erro400('Ainda não há redes lidas deste roteador. Use "Atualizar lista" e aguarde o contato dele.', 'redes');
+    const marc = validarPrincipais(redes, d);
+    const todas = lerTodasPrincipais();
+    todas[id] = { dono, ...marc, por, em: new Date().toISOString() };
+    gravarTodasPrincipais(todas);
+    return principais(dono, id);
+  }
+  function removerPrincipais(dono, id) {
+    const todas = lerTodasPrincipais();
+    if (todas[id] && todas[id].dono === dono) { delete todas[id]; gravarTodasPrincipais(todas); }
   }
 
   async function documento(id) {
@@ -301,7 +387,12 @@ function criarRedesWifi({ nbi, dados, log = () => {} }) {
     if (!doc) throw Object.assign(new Error('Roteador não encontrado nesta conta.'), { status: 404 });
     const { redes } = redesDoDocumento(doc);
     if (!redes.length) throw new Erro400('Ainda não há redes lidas deste roteador. Use "Atualizar lista" e aguarde o contato dele.', 'redes');
-    const plano = planejar(redes, pedido, padraoNome);
+    let plano;
+    if (pedido && pedido.principais === true) {
+      const marc = principais(dono, id);
+      if (!marc) throw new Erro400('Este roteador ainda não tem redes principais marcadas.', 'redes');
+      plano = planejarPrincipais(redes, marc, pedido, padraoNome);
+    } else plano = planejar(redes, pedido, padraoNome);
     const comando = {
       id: crypto.randomBytes(8).toString('hex'), dono, roteador: id, por,
       criadoEm: new Date().toISOString(), estado: 'criada', mensagem: '',
@@ -333,7 +424,7 @@ function criarRedesWifi({ nbi, dados, log = () => {} }) {
     return paraTela(comando);
   }
 
-  return { lerRedes, atualizar, alterar, comandos, ESTADOS };
+  return { lerRedes, atualizar, alterar, comandos, principais, gravarPrincipais, removerPrincipais, lerTodasPrincipais, ESTADOS };
 }
 
-module.exports = { criarRedesWifi, redesDoDocumento, planejar, faixaDosDados, modeloDe, PROJECAO_REDES, CAMINHO_VALIDO, ESTADOS };
+module.exports = { criarRedesWifi, redesDoDocumento, planejar, planejarPrincipais, validarPrincipais, nomesPrincipais, faixaDosDados, modeloDe, PROJECAO_REDES, CAMINHO_VALIDO, ESTADOS };
