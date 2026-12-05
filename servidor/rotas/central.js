@@ -147,6 +147,16 @@ module.exports = function rotasCentral(ctx) {
     const situacao = await redesWifi.atualizar(id);
     enviar(res, 200, { situacao, ...(await telaRedesAvulso(m[1], id)) });
   });
+  // { redes: [caminho...] | principais: true, nome?, senha?, habilitada? }: só os campos enviados, só nas redes escolhidas.
+  rota('POST', '/api/central/avulsos/([A-Z0-9]{6})/roteadores/([^/]+)/redes', async (req, res, m) => {
+    const s = central(req);
+    const id = await roteadorDaChave(chaveAvulso(m[1]), decodeURIComponent(m[2]));
+    const comando = await redesWifi.alterar({ dono: `avulso:${m[1]}`, por: s.nome, id, pedido: await lerCorpo(req), padraoNome: { ativo: false } });
+    // Sem senha e sem o nome digitado no log: só o que foi pedido e onde
+    log(`Central (${s.nome}): Wi-Fi do roteador ${id} (avulso ${m[1]}), redes ${comando.redes.join(', ')}: ${comando.campos.join(', ')} (${comando.estado})`);
+    guarda.registrar('wifi-redes-alteradas', { por: s.nome, avulso: m[1], roteador: id, redes: comando.redes, campos: comando.campos });
+    enviar(res, 200, { comando, ...(await telaRedesAvulso(m[1], id)) });
+  });
   // { r24, r5, modo5, sufixo5, paraModelo? }: paraModelo grava a regra para todos os avulsos do mesmo modelo.
   // Nada é enviado ao roteador.
   rota('PUT', '/api/central/avulsos/([A-Z0-9]{6})/roteadores/([^/]+)/redes/principais', async (req, res, m) => {
