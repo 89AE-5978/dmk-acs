@@ -368,43 +368,151 @@ h4.secao:first-child { margin-top: 0; }
 .wifi-grande svg.i { width: 46px; height: 46px; stroke-width: 2; }
 .cartao-roteador.off .wifi-grande { background: var(--perigo-suave); color: var(--perigo); }
 .cartao-roteador .linha-botoes { margin-top: 12px; }
-/* App: painel em duas colunas (celular: uma) */
-.painel-app { width: min(1040px, 100%); display: grid; grid-template-columns: minmax(0, 440px) minmax(0, 1fr); gap: 14px; align-items: start; }
-.coluna-app { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
-.painel-app .cartao-roteador { width: 100%; animation: subir .35s ease both; }
-.nomes-wifi { display: flex; flex-direction: column; align-items: center; gap: 6px; max-width: 100%; margin: 2px 0 4px; }
-.nome-faixa { display: flex; align-items: center; gap: 8px; max-width: 100%; }
-.nome-faixa h2 { font-size: 21px !important; }
-.nomes-wifi .faixa { font-size: 11px; font-weight: 700; letter-spacing: .02em; padding: 2px 7px; border-radius: 999px; color: var(--marca); background: var(--marca-suave); white-space: nowrap; }
-.cartao-app-info { background: var(--painel); border: 1px solid var(--linha); border-radius: 18px; box-shadow: var(--sombra); padding: 16px; min-width: 0; animation: subir .4s ease both; }
-.cartao-app-info h3 { margin: 0 0 12px; font-size: 15px; }
-.info-grade { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
-.info-item { display: flex; gap: 10px; align-items: center; padding: 10px; border-radius: 12px; background: color-mix(in srgb, var(--tinta) 3%, transparent); min-width: 0; }
-.info-item > svg { width: 18px; height: 18px; color: var(--marca); flex: none; }
-.info-item div { display: flex; flex-direction: column; min-width: 0; }
+/* ---------------------------------------------------------------- App DMK Wi-Fi: painel
+   A página não rola. PC: Wi-Fi e roteador à esquerda, aparelhos à direita (só a lista rola, por dentro).
+   Celular e tablet: uma seção por vez, escolhida no menu do rodapé (Wi-Fi | Aparelhos | Roteador). */
+.app-cliente.com-abas .conteudo-app { overflow: hidden; padding: 16px; }
+.painel-app { width: min(1180px, 100%); flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 12px; }
+.pa-grade { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(340px, 410px) minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); grid-template-areas: "wifi aparelhos" "roteador aparelhos"; gap: 16px; }
+.pa { background: var(--painel); border: 1px solid var(--linha); border-radius: 18px; box-shadow: var(--sombra); padding: 18px; min-width: 0; min-height: 0; animation: subir .35s ease both; }
+.pa h3 { margin: 0; font-size: 15px; }
+.pa-wifi { grid-area: wifi; display: flex; flex-direction: column; gap: 14px; }
+.pa-roteador { grid-area: roteador; display: flex; flex-direction: column; gap: 12px; overflow-y: auto; }
+.pa-aparelhos { grid-area: aparelhos; display: flex; flex-direction: column; gap: 12px; }
+/* Vários roteadores: escolha no topo */
+.pa-escolha { display: flex; gap: 8px; overflow-x: auto; flex: none; padding-bottom: 2px; }
+.pa-escolha button { flex: none; display: inline-flex; align-items: center; gap: 6px; height: 36px; padding: 0 14px; border: 1px solid var(--linha); border-radius: 999px; background: var(--painel); color: var(--suave); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
+.pa-escolha button svg { width: 16px; height: 16px; }
+.pa-escolha button.ativo { color: var(--marca); border-color: var(--marca); background: var(--marca-suave); }
+/* Cartão do Wi-Fi */
+.wf-topo { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.wf-icone { width: 50px; height: 50px; border-radius: 15px; display: grid; place-items: center; flex: none; background: var(--marca-suave); color: var(--marca); }
+.wf-icone svg { width: 27px; height: 27px; stroke-width: 2; }
+.pa-wifi.off .wf-icone { background: var(--perigo-suave); color: var(--perigo); }
+.wf-titulo { display: flex; flex-direction: column; align-items: flex-start; gap: 5px; min-width: 0; }
+.wf-titulo small { font-size: 11.5px; color: var(--suave); font-weight: 700; text-transform: uppercase; letter-spacing: .05em; }
+.wf-redes { display: flex; flex-direction: column; gap: 8px; }
+.wf-rede { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 10px; padding: 11px 12px; border-radius: 13px; background: color-mix(in srgb, var(--tinta) 3.5%, transparent); min-width: 0; }
+.wf-rede > div { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; min-width: 0; }
+.wf-rede strong { font-size: 18px; line-height: 1.25; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.wf-rede small { font-size: 12px; color: var(--suave); max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.wf-rede .faixa { font-size: 10.5px; font-weight: 700; padding: 2px 8px; border-radius: 999px; color: var(--marca); background: var(--marca-suave); white-space: nowrap; }
+.wf-rede .faixa.neutra { color: var(--suave); background: color-mix(in srgb, var(--tinta) 7%, transparent); }
+.wf-rede .pontos { letter-spacing: .18em; }
+.wf-rede .btn { height: 34px; padding: 0 12px; font-size: 13px; }
+.wf-numeros { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.wf-num { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; padding: 10px 6px; border: 0; border-radius: 13px; background: var(--marca-suave); color: var(--tinta); font: inherit; text-align: center; min-width: 0; }
+button.wf-num { cursor: pointer; transition: filter .15s; }
+button.wf-num:hover { filter: brightness(.97); }
+.wf-num strong { font-size: 19px; line-height: 1.2; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.wf-num small { font-size: 11.5px; color: var(--suave); }
+.wf-num:last-child { background: color-mix(in srgb, var(--tinta) 4%, transparent); }
+.pa-wifi .aviso-caixa { margin: 0; }
+/* Seu roteador */
+.info-grade { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.info-item { display: grid; grid-template-columns: 18px minmax(0, 1fr); gap: 10px; align-items: center; padding: 10px 12px; border-radius: 12px; background: color-mix(in srgb, var(--tinta) 3.5%, transparent); min-width: 0; }
+.info-item > svg { width: 18px; height: 18px; color: var(--marca); }
+.info-item div { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
 .info-item small { font-size: 11.5px; color: var(--suave); }
 .info-item strong { font-size: 13.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.cartao-aparelhos { min-height: 320px; }
-.ap-topo { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
-.ap-topo h3 { margin: 0; }
-.ap-topo .btn.girando svg { animation: girar 1s linear infinite; }
-.ap-resumo { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin-bottom: 12px; }
+/* Aparelhos */
+.ap-topo { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-width: 0; }
+.ap-topo > div:first-child { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.ap-topo small { font-size: 12px; color: var(--suave); }
+.ap-botoes { display: flex; gap: 6px; flex: none; }
+.ap-botoes .btn.girando svg { animation: girar 1s linear infinite; }
+[data-recolher] svg { transition: transform .2s; }
+.pa-aparelhos.fechada [data-recolher] svg { transform: rotate(-90deg); }
+.pa-aparelhos.fechada { align-self: start; }
+.pa-aparelhos.fechada .ap-barra, .pa-aparelhos.fechada .ap-lista, .pa-aparelhos.fechada .ap-rodape { display: none; }
+.ap-corpo { display: flex; flex-direction: column; gap: 12px; min-height: 0; min-width: 0; flex: 1; }
+.ap-aviso { margin: 0; }
+.ap-resumo { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
 .ap-resumo.blocos-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-.ap-resumo div { display: flex; flex-direction: column; align-items: center; padding: 10px 4px; border-radius: 12px; background: var(--marca-suave); text-align: center; }
+.ap-resumo div { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; padding: 10px 4px; border-radius: 12px; background: var(--marca-suave); text-align: center; min-width: 0; }
 .ap-resumo div:last-child { background: color-mix(in srgb, var(--tinta) 5%, transparent); }
-.ap-resumo strong { font-size: 20px; line-height: 1.1; }
-.ap-resumo small { font-size: 11px; color: var(--suave); }
-.ap-filtros { display: inline-flex; gap: 4px; padding: 3px; border-radius: 10px; background: color-mix(in srgb, var(--tinta) 5%, transparent); margin-bottom: 10px; }
-.ap-filtros button { border: 0; background: none; color: var(--suave); font: inherit; font-size: 13px; font-weight: 600; padding: 6px 12px; border-radius: 8px; cursor: pointer; transition: background .2s, color .2s; }
-.ap-filtros button span { opacity: .7; font-weight: 500; }
-.ap-filtros button.ativo { background: var(--painel); color: var(--tinta); box-shadow: 0 1px 3px rgb(0 0 0 / .12); }
-.app-aparelhos li { grid-template-columns: 34px minmax(0, 1fr) auto; animation: subir .3s ease both; }
-.chip-conexao.cabo { color: var(--suave); background: color-mix(in srgb, var(--tinta) 6%, transparent); }
-.ja-desenhado .cartao-roteador, .ja-desenhado .cartao-app-info, .ja-desenhado .app-aparelhos li { animation: none; }
+.ap-resumo strong { font-size: 20px; line-height: 1.15; }
+.ap-resumo small { font-size: 11.5px; color: var(--suave); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+.ap-barra { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.ap-filtros { display: inline-flex; gap: 4px; padding: 4px; border-radius: 11px; background: color-mix(in srgb, var(--tinta) 5%, transparent); }
+.ap-filtros button { border: 0; background: none; color: var(--suave); font: inherit; font-size: 13px; font-weight: 600; padding: 7px 14px; border-radius: 8px; cursor: pointer; transition: background .2s, color .2s; white-space: nowrap; }
+.ap-filtros button span { opacity: .65; font-weight: 500; margin-left: 2px; }
+.ap-filtros button.ativo { background: var(--painel); color: var(--tinta); box-shadow: 0 1px 3px rgb(0 0 0 / .14); }
+.ap-busca { flex: 1 1 200px; max-width: 300px; display: flex; align-items: center; gap: 8px; height: 38px; padding: 0 12px; border: 1px solid var(--linha); border-radius: 10px; background: var(--painel); color: var(--suave); }
+.ap-busca:focus-within { border-color: var(--marca); }
+.ap-busca svg { width: 16px; height: 16px; flex: none; }
+.ap-busca input { flex: 1; min-width: 0; border: 0; outline: 0; background: none; color: var(--tinta); font: inherit; font-size: 13.5px; }
+.ap-lista { list-style: none; margin: 0; padding: 0 4px 0 0; display: flex; flex-direction: column; gap: 8px; overflow-y: auto; overscroll-behavior: contain; min-height: 0; flex: 1; }
+.ap-item { display: grid; grid-template-columns: 40px minmax(0, 1fr) auto; align-items: center; gap: 12px; padding: 10px 12px; border: 1px solid var(--linha); border-radius: 12px; transition: background .15s, border-color .15s; animation: subir .3s ease both; flex: none; }
+.ap-item:hover { background: var(--hover); border-color: color-mix(in srgb, var(--marca) 30%, var(--linha)); }
+.ap-ico { width: 40px; height: 40px; border-radius: 11px; display: grid; place-items: center; color: var(--marca); background: var(--marca-suave); }
+.ap-ico svg { width: 19px; height: 19px; }
+.ap-ico.cabo { color: var(--suave); background: color-mix(in srgb, var(--tinta) 6%, transparent); }
+.ap-texto { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.ap-texto strong, .ap-texto small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ap-texto strong { font-size: 14px; }
+.ap-texto small { font-size: 11.5px; color: var(--suave); }
+.ap-chip { font-size: 11.5px; font-weight: 700; padding: 4px 10px; border-radius: 999px; white-space: nowrap; color: var(--marca); background: var(--marca-suave); }
+.ap-chip.cabo { color: var(--suave); background: color-mix(in srgb, var(--tinta) 6%, transparent); }
+.ap-nada { padding: 18px; text-align: center; color: var(--suave); font-size: 13px; }
+.ap-rodape { margin: 0; font-size: 12px; color: var(--suave); text-align: right; flex: none; }
+.ja-desenhado .pa, .ja-desenhado .ap-item { animation: none; }
 @keyframes subir { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
-@media (max-width: 820px) { .painel-app { grid-template-columns: minmax(0, 1fr); } .cartao-aparelhos { min-height: 0; } }
-@media (max-width: 420px) { .info-item { padding: 8px; gap: 8px; } .info-item strong { font-size: 12.5px; } .ap-resumo strong { font-size: 17px; } }
-@media (max-width: 330px) { .info-grade { grid-template-columns: minmax(0, 1fr); } }
+/* Ações: ícone em cima, nome embaixo, colunas iguais */
+.acoes-roteador { width: 100%; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.acoes-roteador .btn { height: 60px; padding: 6px 4px; flex-direction: column; justify-content: center; gap: 4px; font-size: 12.5px; min-width: 0; }
+.acoes-roteador .btn span { max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rt-acoes { display: none; }
+/* Menu do rodapé: só no celular e no tablet */
+.abas-app { display: none; }
+/* PC largo: três colunas (Wi-Fi | roteador | aparelhos), nada espremido */
+@media (min-width: 1200px) {
+  .painel-app { width: min(1400px, 100%); }
+  .pa-grade { grid-template-columns: minmax(330px, 390px) minmax(270px, 330px) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); grid-template-areas: "wifi roteador aparelhos"; }
+  .pa-roteador .info-grade { grid-template-columns: minmax(0, 1fr); gap: 6px; }
+  .pa-roteador .info-item { padding: 7px 11px; }
+  .pa-wifi { overflow-y: auto; }
+  .pa-wifi .acoes-roteador { margin-top: auto; }
+}
+/* PC baixo (notebook com pouca altura): o lado esquerdo rola por dentro, nada fica fora da tela */
+@media (min-width: 901px) and (max-height: 700px) {
+  .pa-grade { grid-template-rows: minmax(0, auto) minmax(0, 1fr); }
+  .pa-wifi { overflow-y: auto; }
+}
+/* Celular e tablet: uma seção por vez + menu no rodapé */
+@media (max-width: 900px) {
+  .app-cliente.com-abas .conteudo-app { padding: 12px; }
+  .painel-app { width: min(620px, 100%); gap: 10px; }
+  .pa-grade { display: flex; flex-direction: column; }
+  .pa-grade > .pa { display: none; flex: 1; }
+  .painel-app[data-aba="wifi"] .pa-wifi, .painel-app[data-aba="aparelhos"] .pa-aparelhos, .painel-app[data-aba="roteador"] .pa-roteador { display: flex; }
+  .pa-wifi { overflow-y: auto; }
+  .pa-wifi .acoes-roteador { margin-top: auto; }
+  .pa-aparelhos.fechada { flex: none; }
+  .rt-acoes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); margin-top: auto; }
+  .abas-app:not(.oculto) { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; flex: none; padding: 6px 10px calc(6px + env(safe-area-inset-bottom)); background: var(--painel); border-top: 1px solid var(--linha); box-shadow: 0 -4px 16px rgb(16 24 32 / 6%); }
+  .abas-app button { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; height: 54px; padding: 0 4px; border: 0; border-radius: 13px; background: none; color: var(--suave); font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; transition: background .2s, color .2s; min-width: 0; }
+  .abas-app button svg { width: 22px; height: 22px; }
+  .abas-app button span { max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .abas-app button.ativo { color: var(--marca); background: var(--marca-suave); }
+  .abas-conta { position: absolute; top: 4px; left: calc(50% + 7px); min-width: 19px; height: 19px; padding: 0 5px; border-radius: 10px; display: grid; place-items: center; background: var(--marca); color: #fff; font-size: 10.5px; font-weight: 700; }
+}
+@media (max-width: 480px) {
+  .pa { padding: 14px; border-radius: 16px; }
+  .wf-rede strong { font-size: 17px; }
+  .info-item { padding: 9px 10px; gap: 8px; }
+  .info-item strong { font-size: 12.5px; }
+  .ap-resumo { gap: 6px; }
+  .ap-resumo div { padding: 9px 2px; }
+  .ap-resumo strong { font-size: 18px; }
+  .ap-resumo small { font-size: 10.5px; }
+  .ap-barra { flex-direction: column; align-items: stretch; gap: 8px; }
+  .ap-filtros { display: grid; grid-template-columns: repeat(3, 1fr); }
+  .ap-busca { max-width: none; flex-basis: auto; }
+  .ap-item { grid-template-columns: 36px minmax(0, 1fr) auto; gap: 10px; padding: 9px 10px; }
+  .ap-ico { width: 36px; height: 36px; }
+}
+@media (max-width: 300px) { .info-grade { grid-template-columns: minmax(0, 1fr); } }
 
 @media (max-width: 1100px) {
   .barra .secoes .secao-btn span { display: none; }   /* tela menor: seções só com o ícone (nome no title) */
@@ -436,11 +544,6 @@ html[data-theme="dark"] a.btn.primario { color: #062018; }
   .ap-ip { display: none; }
   .ap-nome small::before { content: attr(data-ip); }
 }
-
-/* App: ações do roteador em 4 colunas iguais (ícone em cima, nome embaixo) - cabem no celular sem rolar */
-.acoes-roteador { width: 100%; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin-top: 14px; }
-.acoes-roteador .btn { height: 58px; padding: 6px 4px; flex-direction: column; justify-content: center; gap: 4px; font-size: 12.5px; min-width: 0; }
-.acoes-roteador .btn span { max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 /* ------------------------------------------------------------------ abertura (tela de carregamento)
    Aparece por cima de tudo enquanto a página busca os dados; some com um fade quando a página chama
@@ -532,3 +635,53 @@ html[data-theme="dark"] a.btn.primario { color: #062018; }
 @media (max-width: 640px) { .principais-caixa { flex-wrap: wrap; } .principais-botoes { width: 100%; justify-content: flex-start; } }
 .rede-linha.sem-marca { grid-template-columns: 64px minmax(0, 1fr) auto; grid-template-areas: "id nome selo"; cursor: default; }
 .destaque-modelo { padding: 10px 12px; border-radius: var(--raio); background: var(--marca-suave); font-weight: 600; }
+
+/* Central → Segurança: conta, bloqueios e proteções à esquerda; registro à direita (só a lista rola) */
+.seg-pagina { padding: 14px 16px; }
+.seg-grade { height: 100%; min-height: 0; display: grid; grid-template-columns: minmax(330px, 420px) minmax(0, 1fr); gap: 14px; }
+.seg-col { display: flex; flex-direction: column; gap: 12px; min-height: 0; overflow-y: auto; }
+.seg-cartao { border: 1px solid var(--linha); border-radius: 12px; padding: 12px 14px; min-width: 0; }
+.seg-cartao h4.secao { margin: 0 0 10px; }
+.seg-cartao .dados { gap: 8px; }
+.seg-cartao .linha-botoes { margin-top: 10px; flex-wrap: wrap; }
+.seg-protecoes { grid-template-columns: minmax(0, 1fr); gap: 7px; }
+.seg-protecoes li { font-size: 12.5px; color: var(--suave); }
+.seg-ok { margin: 0; display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--suave); }
+.seg-ok .i { color: var(--ok); flex: none; }
+.seg-bloq { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.seg-bloq li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: center; padding: 7px 10px; border-radius: 9px; background: var(--perigo-suave); }
+.seg-bloq li div { min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.seg-bloq small { font-size: 11.5px; color: var(--suave); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.seg-registro { display: flex; flex-direction: column; gap: 10px; min-height: 0; }
+.seg-reg-topo { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+.seg-reg-topo h4.secao { margin: 0; }
+.seg-registro .ap-busca { max-width: 260px; }
+.seg-lista { list-style: none; margin: 0; padding: 0 4px 0 0; overflow-y: auto; overscroll-behavior: contain; flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.seg-item { display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 6px 8px; border-bottom: 1px solid var(--linha); flex: none; }
+.seg-item:last-child { border-bottom: 0; }
+.seg-item:hover { background: var(--hover); }
+.seg-ico { width: 28px; height: 28px; border-radius: 8px; display: grid; place-items: center; background: var(--marca-suave); color: var(--marca); }
+.seg-ico .i { width: 15px; height: 15px; }
+.seg-item.alerta .seg-ico { background: var(--perigo-suave); color: var(--perigo); }
+.seg-item.roteador .seg-ico { background: color-mix(in srgb, var(--aviso) 14%, transparent); color: var(--aviso); }
+.seg-item.conta .seg-ico { background: color-mix(in srgb, var(--tinta) 6%, transparent); color: var(--suave); }
+.seg-item > div { min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.seg-item strong { font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.seg-item small { font-size: 11.5px; color: var(--suave); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.seg-quando { text-align: right; font-size: 11px; color: var(--suave); white-space: nowrap; }
+.seg-quando b { display: block; font-size: 12px; font-weight: 600; color: var(--tinta); }
+.seg-rodape { margin: 0; font-size: 12px; color: var(--suave); text-align: right; }
+@media (min-width: 901px) { .seg-pagina { overflow: hidden; } }
+@media (max-width: 900px) {
+  .seg-grade { height: auto; grid-template-columns: minmax(0, 1fr); }
+  .seg-col { overflow: visible; }
+  .seg-registro { height: 70vh; height: 70dvh; min-height: 360px; }
+  .seg-registro .ap-busca { max-width: none; }
+}
+@media (max-width: 520px) {
+  .seg-pagina { padding: 10px; }
+  .seg-cartao .dados { grid-template-columns: minmax(0, 1fr); }
+  .seg-registro .ap-barra { flex-direction: column; align-items: stretch; }
+  .seg-registro .ap-filtros { display: flex; flex-wrap: wrap; max-width: 100%; }
+  .seg-quando { font-size: 10.5px; }
+}

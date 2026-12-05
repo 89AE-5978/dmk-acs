@@ -445,7 +445,7 @@
     const alvo = $('[data-sec="seguranca"]');
     let d;
     try { d = await api('GET', '../api/central/seguranca'); } catch (e) { return tratarErro(e); }
-    const evento = { entrada: 'Entrou', saida: 'Saiu', 'entrada-recusada': 'Entrada recusada', 'conta-bloqueada': 'Conta bloqueada', 'ip-bloqueado': 'IP bloqueado', 'ip-desbloqueado': 'IP desbloqueado', 'admin-criado': 'Admin criado', 'senha-alterada': 'Senha trocada', 'recuperacao-renovada': 'Códigos de recuperação novos', 'segredo-revelado': 'Segredo do Prisma visto', 'segredo-trocado': 'Segredo do Prisma trocado', 'app-entrada': 'Cliente entrou no app', 'app-entrada-recusada': 'App: entrada recusada', 'app-wifi': 'App: Wi-Fi trocado', 'app-reiniciar': 'App: reiniciou', 'wifi-alterado': 'Wi-Fi trocado', 'roteador-reiniciado': 'Roteador reiniciado', 'provedor-alterado': 'Provedor alterado', 'avulso-criado': 'Cliente avulso criado', 'avulso-nova-senha': 'Senha provisória gerada', 'primeiro-acesso-codigo-errado': 'Primeiro acesso: código errado' };
+    const evento = { entrada: 'Entrou', saida: 'Saiu', 'entrada-recusada': 'Entrada recusada', 'conta-bloqueada': 'Conta bloqueada', 'ip-bloqueado': 'IP bloqueado', 'ip-desbloqueado': 'IP desbloqueado', 'admin-criado': 'Admin criado', 'senha-alterada': 'Senha trocada', 'recuperacao-renovada': 'Códigos de recuperação novos', 'segredo-revelado': 'Segredo do Prisma visto', 'segredo-trocado': 'Segredo do Prisma trocado', 'app-entrada': 'Cliente entrou no app', 'app-entrada-recusada': 'App: entrada recusada', 'app-wifi': 'App: Wi-Fi trocado', 'app-reiniciar': 'App: reiniciou', 'wifi-alterado': 'Wi-Fi trocado', 'roteador-reiniciado': 'Roteador reiniciado', 'provedor-alterado': 'Provedor alterado', 'avulso-criado': 'Cliente avulso criado', 'avulso-nova-senha': 'Senha provisória gerada', 'primeiro-acesso-codigo-errado': 'Primeiro acesso: código errado', 'app-canal': 'App: canal trocado', 'app-conta-bloqueada': 'App: conta bloqueada', 'app-senha-alterada': 'App: cliente trocou a senha', 'avulso-alterado': 'Cliente avulso alterado', 'avulso-excluido': 'Cliente avulso excluído', 'canal-alterado': 'Canal trocado', 'config-alterada': 'Configuração alterada', 'integracao-canal': 'Prisma: canal trocado', 'integracao-reiniciar': 'Prisma: reiniciou', 'integracao-wifi': 'Prisma: Wi-Fi trocado', 'padrao-ssid-alterado': 'Padrão de nome do Wi-Fi alterado', 'provedor-criado': 'Provedor criado', 'provedor-excluido': 'Provedor excluído', 'roteador-desvinculado': 'Roteador desvinculado', 'roteador-vinculado': 'Roteador vinculado', 'wifi-principais': 'Redes principais marcadas', 'wifi-principais-removidas': 'Redes principais removidas', 'wifi-redes-alteradas': 'Redes Wi-Fi alteradas', 'wifi-regra-modelo': 'Regra de Wi-Fi do modelo salva', 'wifi-regra-modelo-removida': 'Regra de Wi-Fi do modelo removida' };
     const conta = d.conta
       ? `<div class="dados">
           <div class="dado">${ic('usuario')}<div><small>Administrador</small><strong>${esc(d.conta.usuario)}</strong></div></div>
@@ -454,20 +454,70 @@
           <div class="dado">${ic(d.conta.codigosRestantes < 3 ? 'alerta' : 'cadeado')}<div><small>Códigos de recuperação</small><strong>${d.conta.codigosRestantes} restantes</strong></div></div></div>
          <div class="linha-botoes"><button type="button" class="btn" data-acao="senha">${ic('cadeado')}<span>Trocar senha</span></button><button type="button" class="btn" data-acao="recuperacao">${ic('atualizar')}<span>Novos códigos de recuperação</span></button></div>`
       : `<div class="aviso-caixa">${ic('alerta')}<span>Você entrou pelo DMK Prisma. Para mudar senha e códigos, entre pelo painel com usuário, senha e app autenticador.</span></div>`;
-    alvo.innerHTML = `<div class="painel-rolagem">
-      <h4 class="secao">Sua conta</h4>${conta}
-      <h4 class="secao">Proteções ativas</h4>
-      <ul class="lista-protecoes">
-        <li>${ic('cadeado')}Senha guardada criptografada (scrypt) e app autenticador na entrada.</li>
-        <li>${ic('alerta')}5 erros seguidos bloqueiam a conta por 15 min (dobra a cada novo bloqueio, até 24 h).</li>
-        <li>${ic('ip')}10 erros do mesmo IP em 15 min bloqueiam o IP por 1 h (reincidente: 24 h).</li>
-        <li>${ic('relogio')}Sessão do painel cai com 30 min sem uso; pedidos de outros sites são recusados.</li>
-      </ul>
-      <h4 class="secao">IPs bloqueados agora</h4>
-      ${d.bloqueados.length ? `<div class="mini-lista"><table><thead><tr><th>IP</th><th>Até</th><th>Motivo</th><th></th></tr></thead><tbody>${d.bloqueados.map((b) => `<tr><td class="mono">${esc(b.ip)}</td><td>${esc(dataHora(b.ate))}</td><td>${esc(b.motivo)}</td><td><button type="button" class="btn" data-desbloquear="${esc(b.ip)}">Desbloquear</button></td></tr>`).join('')}</tbody></table></div>` : vazioHtml('Nenhum IP bloqueado', 'Tudo tranquilo: ninguém insistindo em senha errada.')}
-      <h4 class="secao">Registro de acessos (mais recentes)</h4>
-      ${d.registros.length ? `<div class="mini-lista"><table><thead><tr><th>Quando</th><th>O que</th><th>Quem / IP</th></tr></thead><tbody>${d.registros.map((r) => `<tr><td>${esc(dataHora(r.quando))}</td><td>${esc(evento[r.evento] || r.evento)}</td><td class="mono">${esc([r.usuario || r.por || r.codigo, r.ip].filter(Boolean).join(' · '))}</td></tr>`).join('')}</tbody></table></div>` : vazioHtml('Sem registros', 'As entradas e ações aparecem aqui.')}
-    </div>`;
+    // Tipo de cada evento: cor, ícone e filtro do registro
+    const tipoEvento = (e) => (/recusada|bloqueado$|bloqueada|errado/.test(e) ? 'alerta'
+      : /^(entrada|saida|app-entrada)$/.test(e) ? 'acesso'
+      : /wifi|reinici|canal|vincul|ssid/.test(e) ? 'roteador' : 'conta');
+    const iconeTipo = { acesso: 'usuario', alerta: 'alerta', roteador: 'roteador', conta: 'cadeado' };
+    const bloqueados = d.bloqueados.length
+      ? `<ul class="seg-bloq">${d.bloqueados.map((b) => `<li><div><strong class="mono">${esc(b.ip)}</strong><small>até ${esc(dataHora(b.ate))} · ${esc(b.motivo)}</small></div><button type="button" class="btn" data-desbloquear="${esc(b.ip)}">Desbloquear</button></li>`).join('')}</ul>`
+      : `<p class="seg-ok">${ic('ok')}<span>Nenhum IP bloqueado agora. Ninguém insistindo em senha errada.</span></p>`;
+    alvo.innerHTML = `<div class="painel-rolagem seg-pagina"><div class="seg-grade">
+      <div class="seg-col">
+        <section class="seg-cartao"><h4 class="secao">Sua conta</h4>${conta}</section>
+        <section class="seg-cartao"><h4 class="secao">IPs bloqueados agora${d.bloqueados.length ? ` · ${d.bloqueados.length}` : ''}</h4>${bloqueados}</section>
+        <section class="seg-cartao"><h4 class="secao">Proteções ativas</h4>
+          <ul class="lista-protecoes seg-protecoes">
+            <li>${ic('cadeado')}Senha guardada criptografada (scrypt) e app autenticador na entrada.</li>
+            <li>${ic('alerta')}5 erros seguidos bloqueiam a conta por 15 min (dobra a cada novo bloqueio, até 24 h).</li>
+            <li>${ic('ip')}10 erros do mesmo IP em 15 min bloqueiam o IP por 1 h (reincidente: 24 h).</li>
+            <li>${ic('relogio')}Sessão do painel cai com 30 min sem uso; pedidos de outros sites são recusados.</li>
+          </ul></section>
+      </div>
+      <section class="seg-cartao seg-registro">
+        <div class="seg-reg-topo"><h4 class="secao">Registro de acessos</h4><small class="fraco">os ${d.registros.length} mais recentes</small></div>
+        <div class="ap-barra"><div class="ap-filtros" role="tablist"></div><label class="ap-busca"><input type="search" placeholder="Buscar evento, usuário ou IP" aria-label="Buscar no registro"></label></div>
+        <ul class="seg-lista"></ul><p class="seg-rodape"></p>
+      </section>
+    </div></div>`;
+    // Registro: linhas curtas, filtro por tipo e busca; só a lista rola
+    const regs = d.registros.map((r) => {
+      const tipo = tipoEvento(r.evento);
+      const quem = [r.usuario || r.por || r.codigo, r.ip].filter(Boolean).join(' · ');
+      const extra = [r.provedor && `provedor ${r.provedor}`, r.avulso && `avulso ${r.avulso}`, r.roteador].filter(Boolean).join(' · ');
+      return { r, tipo, texto: evento[r.evento] || r.evento, quem, extra };
+    });
+    const filtroSeg = { tipo: 'todos', busca: '' };
+    const barra = alvo.querySelector('.ap-barra');
+    barra.querySelector('.ap-busca').prepend(el(ic('pesquisar')));
+    const ul = alvo.querySelector('.seg-lista'), rod = alvo.querySelector('.seg-rodape');
+    const rotTipos = [['todos', 'Todos'], ['acesso', 'Acessos'], ['alerta', 'Alertas'], ['roteador', 'Roteadores'], ['conta', 'Contas']];
+    function listaSeg() {
+      const q = filtroSeg.busca.trim().toLowerCase();
+      const vis = regs.filter((x) => (filtroSeg.tipo === 'todos' || x.tipo === filtroSeg.tipo) && (!q || `${x.texto} ${x.quem} ${x.extra}`.toLowerCase().includes(q)));
+      ul.innerHTML = '';
+      for (const x of vis) {
+        const li = el(`<li class="seg-item ${x.tipo}"><span class="seg-ico">${ic(iconeTipo[x.tipo])}</span><div><strong></strong><small class="mono"></small></div><span class="seg-quando"><b></b></span></li>`);
+        li.querySelector('strong').textContent = x.texto;
+        const s = li.querySelector('small');
+        if (x.quem || x.extra) s.textContent = [x.quem, x.extra].filter(Boolean).join(' · '); else s.remove();
+        li.querySelector('.seg-quando b').textContent = haQuanto(x.r.quando);
+        li.querySelector('.seg-quando').append(dataHora(x.r.quando));
+        li.title = `${dataHora(x.r.quando)} · ${x.texto}${x.quem ? ` · ${x.quem}` : ''}`;
+        ul.append(li);
+      }
+      if (!vis.length) ul.append(el(`<li class="ap-nada">${regs.length ? 'Nada com esse filtro.' : 'Sem registros: as entradas e ações aparecem aqui.'}</li>`));
+      rod.textContent = vis.length === regs.length ? `${regs.length} ${regs.length === 1 ? 'registro' : 'registros'}` : `${vis.length} de ${regs.length}`;
+      barra.querySelectorAll('.ap-filtros button').forEach((b) => { const on = b.dataset.tipo === filtroSeg.tipo; b.classList.toggle('ativo', on); b.setAttribute('aria-selected', String(on)); });
+    }
+    for (const [k, rot] of rotTipos) {
+      const n = k === 'todos' ? regs.length : regs.filter((x) => x.tipo === k).length;
+      const b = el(`<button type="button" role="tab" data-tipo="${k}">${rot} <span>${n}</span></button>`);
+      b.addEventListener('click', () => { filtroSeg.tipo = k; listaSeg(); });
+      barra.querySelector('.ap-filtros').append(b);
+    }
+    barra.querySelector('input').addEventListener('input', (e) => { filtroSeg.busca = e.target.value; listaSeg(); });
+    listaSeg();
     alvo.querySelectorAll('[data-desbloquear]').forEach((b) => b.addEventListener('click', async () => {
       try { await api('POST', '../api/central/seguranca/desbloquear', { ip: b.dataset.desbloquear }); avisar('IP desbloqueado', b.dataset.desbloquear); desenharSeguranca(); } catch (e) { tratarErro(e); }
     }));
