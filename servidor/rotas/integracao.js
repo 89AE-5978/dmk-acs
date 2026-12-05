@@ -234,6 +234,22 @@ module.exports = function rotasIntegracao(ctx) {
     const doc = await roteadorDoCliente(p, url.searchParams);
     enviar(res, 200, telaDo(p, doc));
   });
+  // Inventário do roteador do cliente (somente leitura, sem credenciais nem dados de gerência):
+  // ?provedor=starnet&pppoe=joao.silva (ou mac/ip/cliente, como em /roteador)
+  rota('GET', '/api/integracao/inventario', async (req, res, m, url) => {
+    exigirIntegracao(req);
+    const p = provedorAtivoDe({ provedor: url.searchParams.get('provedor') });
+    const doc = await roteadorDoCliente(p, url.searchParams);
+    enviar(res, 200, await ctx.inventarioDo(doc._id));
+  });
+  // Pede ao roteador a leitura do inventário agora: { provedor, pppoe|mac|ip|cliente } -> { situacao, texto, inventario }
+  rota('POST', '/api/integracao/inventario/atualizar', async (req, res) => {
+    exigirIntegracao(req);
+    const d = await lerCorpo(req);
+    const p = provedorAtivoDe(d);
+    const doc = await roteadorDoCliente(p, d);
+    enviar(res, 200, await ctx.atualizarInventarioDo(doc._id));
+  });
   // Canal do Wi-Fi: { provedor, pppoe, faixa: "24" | "5", canal: "auto" | número }
   rota('POST', '/api/integracao/canal', async (req, res) => {
     exigirIntegracao(req);

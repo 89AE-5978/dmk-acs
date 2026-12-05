@@ -36,6 +36,7 @@ const { criarSessoes } = require('./lib/sessao');
 const { criarContas } = require('./lib/contas');
 const seg = require('./lib/seguranca');
 const scripts = require('./lib/scripts-genieacs');
+const inventarioGenie = require('./lib/inventario-genieacs');
 const { criarRedesWifi } = require('./lib/redes-wifi');
 
 const RAIZ = path.resolve(__dirname, '..');
@@ -103,6 +104,9 @@ async function instalarScriptsNoAcs() {
     for (const [nome, s] of Object.entries(scripts.VIRTUAIS)) await nbi.gravarVirtual(nome, s);
     await nbi.gravarProvision('dmk', scripts.PROVISION);
     await nbi.gravarPreset('dmk', scripts.PRESET);
+    // Inventário (somente leitura): provisions e presets próprios, cada um no seu canal
+    for (const [nome, s] of Object.entries(inventarioGenie.PROVISIONS)) await nbi.gravarProvision(nome, s);
+    for (const [nome, p] of Object.entries(inventarioGenie.PRESETS)) await nbi.gravarPreset(nome, p);
     // Falhas dos scripts antigos: sem isso o GenieACS pula o canal por minutos/horas (espera dobrando)
     const limpas = await nbi.limparFalhas(canais);
     if (limpas) log(`GenieACS: ${limpas} falha(s) antiga(s) dos canais ${canais.join(', ')} limpa(s); os roteadores rodam os scripts novos na próxima conexão.`);
@@ -437,7 +441,7 @@ rota('GET', '/app/sw.js', async (req, res) => arquivo(req, res, 'app-sw.js'));
 rota('GET', '/assets/([a-z0-9-]+\\.(?:css|js|svg|png))', async (req, res, m) => arquivo(req, res, 'assets/' + m[1]));
 rota('GET', '/saude', async (req, res) => enviar(res, 200, { ok: true, versao: VERSAO, scriptsNoAcs: estadoAcs.scriptsOk, erroAcs: estadoAcs.erro || undefined }));
 
-for (const m of ['acesso', 'central', 'provedor', 'app', 'integracao']) require(`./rotas/${m}`)(ctx);
+for (const m of ['acesso', 'central', 'provedor', 'app', 'inventario', 'integracao']) require(`./rotas/${m}`)(ctx);
 
 const servidor = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://local');
