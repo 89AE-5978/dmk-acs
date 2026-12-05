@@ -4,6 +4,26 @@ A versão em uso fica em `VERSION`. O atualizador da VPS (`vps/atualizar.sh`) co
 testa a nova (`testes/teste-*.js`) antes de trocar e recusa versão mais antiga sem `--voltar`.
 Procedimento de cada atualização com mudança de comportamento: `docs/ATUALIZACAO-<versão>.md`.
 
+## 1.8.1 — app DMK Wi-Fi reorganizado (PC e celular) e Segurança da Central mais enxuta
+Só visual: nada muda no servidor, nos roteadores nem nos dados.
+
+**App DMK Wi-Fi**
+- A página não rola mais. **Celular e tablet**: menu no rodapé com **Wi-Fi**, **Aparelhos** (com o número de
+  conectados) e **Roteador**, uma seção por vez. **PC**: Wi-Fi, roteador e aparelhos lado a lado (três colunas
+  em tela larga, duas em tela menor).
+- Cartão do Wi-Fi: nome de cada rede (2,4 e 5 GHz) com o canal, a senha (protegida, com botão Trocar), número de
+  aparelhos conectados, há quanto tempo está ligado e os botões Trocar Wi-Fi, Canal e Reiniciar.
+- Aparelhos: lista que rola por dentro e pode ser fechada; resumo (total, 2,4 GHz, 5 GHz, cabo), filtro Todos /
+  Wi-Fi / Cabo, busca por nome, IP ou MAC e ícone por tipo (celular, TV, notebook, casa inteligente, cabo).
+- Seu roteador: modelo, situação, último contato, ligado há, IP de internet, MAC, canais, versão e série; no
+  celular, atalhos Atualizar dados e Reiniciar roteador.
+- A senha atual do Wi-Fi não é mostrada: o DMK ACS não lê nem guarda senhas de Wi-Fi (só envia a nova).
+
+**Central → Segurança**
+- Conta, IPs bloqueados e proteções numa coluna compacta; o registro de acessos ao lado em linhas curtas
+  (ícone e cor por tipo, quem/IP, há quanto tempo e data), com filtro (Acessos, Alertas, Roteadores, Contas) e
+  busca. Só a lista rola; a página fica parada. Todos os eventos com nome em português.
+
 ## 1.8.0 — redes principais nos clientes avulsos e app DMK Wi-Fi novo
 **Clientes avulsos (app DMK Wi-Fi)**
 - Central → cliente avulso → aba **Redes Wi-Fi**: as redes do roteador e as **redes principais** (2,4 e 5 GHz,

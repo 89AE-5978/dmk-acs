@@ -43,6 +43,8 @@ const ICONES = {
   sair: '<path d="M15 4h4v16h-4M10 8l-4 4 4 4M6 12h11"/>',
   menu: '<path d="M4 7h16M4 12h16M4 17h16"/>',
   cabo: '<path d="M7 3v4M12 3v4M17 3v4M5 7h14v6a7 7 0 0 1-14 0z"/><path d="M12 20v1"/>',
+  tv: '<rect x="3" y="5" width="18" height="12" rx="2"/><path d="M8 21h8M12 17v4"/>',
+  notebook: '<rect x="4" y="5" width="16" height="11" rx="1.5"/><path d="M2 19h20"/>',
   aparelho: '<rect x="7" y="2.5" width="10" height="19" rx="2.5"/><path d="M11 18.5h2"/>',
   canal: '<path d="M3 20V10M8 20V4M13 20v-7M18 20V8"/><path d="M21 20H2"/>',
 };
