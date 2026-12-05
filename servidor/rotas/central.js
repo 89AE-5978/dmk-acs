@@ -13,7 +13,7 @@ const { avulsoPublico } = require('../lib/contas');
 module.exports = function rotasCentral(ctx) {
   const {
     rota, enviar, lerCorpo, exigirSessao, banco, contas, guarda, seg, sessoes, nbi, ipDe, log, CFG, VERSAO, estadoAcs, Erro400,
-    roteadoresDaChave, roteadorDaChave, validarWifi, trocarWifi, reiniciar, lerAgora, enderecoAvulso, chaveAvulso, chaveProvedor, lerSegredo, paraTela, PROJECAO, lerClientes, validarCanal, trocarCanal, lerAparelhos, canalAtual,
+    roteadoresDaChave, roteadorDaChave, validarWifi, trocarWifi, reiniciar, lerAgora, enderecoAvulso, chaveAvulso, chaveProvedor, lerSegredo, paraTela, PROJECAO, lerClientes, lerVinculos, gravarVinculos, validarCanal, trocarCanal, lerAparelhos, canalAtual,
   } = ctx;
 
   const central = (req) => exigirSessao(req, 'central');
@@ -69,14 +69,14 @@ module.exports = function rotasCentral(ctx) {
   rota('DELETE', '/api/central/provedores/([a-z0-9-]+)', async (req, res, m) => {
     const s = central(req);
     const ok = banco.remover(m[1]);
-    if (ok) guarda.registrar('provedor-excluido', { por: s.nome, provedor: m[1] });
+    if (ok) { gravarVinculos(m[1], null); guarda.registrar('provedor-excluido', { por: s.nome, provedor: m[1] }); }
     enviar(res, ok ? 200 : 404, { ok });
   });
   rota('GET', '/api/central/provedores/([a-z0-9-]+)/roteadores', async (req, res, m) => {
     central(req);
     const p = banco.obter(m[1]);
     if (!p) return enviar(res, 404, { erro: 'Provedor não encontrado.' });
-    enviar(res, 200, await roteadoresDaChave(chaveProvedor(p), lerClientes(p.id)));
+    enviar(res, 200, await roteadoresDaChave(chaveProvedor(p), lerClientes(p.id), lerVinculos(p.id)));
   });
 
   // ---------------------------------------------------------------- clientes avulsos

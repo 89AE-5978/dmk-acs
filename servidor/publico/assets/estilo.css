@@ -427,3 +427,52 @@ html[data-theme="dark"] a.btn.primario { color: #062018; }
   .abertura-logo, .abertura-caixa { animation: none; }
   .spinner { animation-duration: 1.6s; }
 }
+
+/* Redes Wi-Fi uma a uma (ficha do roteador, aba Wi-Fi) */
+.redes-topo { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 10px; }
+.redes-topo > div { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.redes-topo small { font-size: 12px; }
+.tabela-redes { display: flex; flex-direction: column; border: 1px solid var(--linha); border-radius: var(--raio); overflow: hidden; margin-bottom: 14px; }
+.rede-linha { display: grid; grid-template-columns: auto 64px minmax(0, 1fr) auto; grid-template-areas: "cb id nome selo" "cb id campos campos"; align-items: center; gap: 2px 10px; padding: 9px 12px; border-top: 1px solid var(--linha); cursor: pointer; }
+.rede-linha:first-child { border-top: 0; }
+.rede-linha:hover { background: var(--hover); }
+.rede-linha.marcada { background: var(--marca-suave); }
+.rede-linha > input { grid-area: cb; width: 18px; height: 18px; accent-color: var(--marca); }
+.rede-linha .rede-id { grid-area: id; font-size: 12px; color: var(--suave); }
+.rede-linha .rede-nome { grid-area: nome; display: flex; flex-direction: column; min-width: 0; }
+.rede-linha .rede-nome strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rede-linha .rede-nome small { font-size: 12px; }
+.rede-linha .selo { grid-area: selo; justify-self: end; }
+.rede-linha .rede-campos { grid-area: campos; font-size: 11.5px; color: var(--suave); }
+.marcar { display: flex; align-items: center; gap: 8px; font-size: 13px; cursor: pointer; }
+.marcar input { width: 18px; height: 18px; accent-color: var(--marca); }
+.rotulo small.ajuda.erro-texto { color: var(--perigo); }
+.comandos-wifi:empty { display: none; }
+.lista-comandos { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.lista-comandos li { display: flex; gap: 10px; align-items: flex-start; font-size: 13px; }
+.lista-comandos li .selo { flex: none; }
+.lista-comandos li div { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.lista-comandos li small { font-size: 12px; }
+@media (max-width: 640px) {
+  .rede-linha { grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: "cb nome selo" "cb id id" "cb campos campos"; }
+}
+
+/* ---------------------------------------------------------------- inventário do roteador (somente leitura) */
+.inv-valor { white-space: normal !important; overflow-wrap: anywhere; }
+.inv-valor small { font-weight: 400; }
+.inv-velho { color: var(--aviso); font-weight: 500; }
+.inv-aviso { margin-bottom: 12px; }
+.inv-estados { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.inv-estado { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; padding: 10px 12px; border: 1px solid var(--linha); border-radius: 8px; min-width: 0; }
+.inv-estado small { font-size: 12px; line-height: 1.4; }
+.selo.inv-neutro { color: var(--suave); background: var(--hover); }
+.inv-indicios { margin: 4px 0 0; padding-left: 18px; font-size: 12.5px; color: var(--suave); }
+.inv-indicios li { margin: 2px 0; }
+.inv-coleta { margin-top: 12px; font-size: 12.5px; }
+.inv-seletor { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; flex-wrap: wrap; }
+.inv-seletor .seletor { max-width: 100%; }
+.inv-camadas { font-size: 12px; overflow-wrap: anywhere; color: var(--suave); }
+.inv-tabela td { vertical-align: top; overflow-wrap: anywhere; }
+.linha-clicavel { cursor: pointer; }
+.linha-clicavel:hover, .linha-clicavel:focus-visible { background: var(--hover); }
+@media (max-width: 720px) { .inv-estados { grid-template-columns: minmax(0, 1fr); } }

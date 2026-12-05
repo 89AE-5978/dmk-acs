@@ -24,7 +24,12 @@ const DISP = [
   dev('A-2', 'dmk_127_0_0_1_starnet', 'starnet.maria', 'MARIA', antigo),
   dev('B-1', 'dmk_127_0_0_1_exemplo', 'exemplo.ana', 'ANA'),
   dev('X-1', 'dmk_127_0_0_1', '', 'SOLTO'),
+  dev('B-2', 'dmk_127_0_0_1_exemplo', '', 'W4-CARLOS'),   // Intelbras em DHCP: sem PPPoE, com MAC e IP da WAN
+  dev('B-3', 'dmk_127_0_0_1_exemplo', '', 'SEM-WAN'),     // sem WAN lida: só o IP de onde fala com o ACS
 ];
+Object.assign(DISP[4].VirtualParameters, { dmk_wan_mac: { _value: 'AA:BB:CC:00:00:22' }, dmk_wan_ip: { _value: '100.65.1.90' } });
+DISP[4].InternetGatewayDevice.ManagementServer.ConnectionRequestURL._value = 'http://100.65.1.90:7547/';
+DISP[5].InternetGatewayDevice.ManagementServer.ConnectionRequestURL._value = 'http://100.64.7.7:7547/';
 // A-1: IP de internet, canal 2,4 GHz automático (sem 5 GHz) e aparelhos já lidos
 Object.assign(DISP[0].VirtualParameters, {
   dmk_wan_ip: { _value: '177.1.2.3' }, dmk_canal_24: { _value: 'auto|6|1-13' }, dmk_canal_5: { _value: '' },
@@ -161,6 +166,7 @@ const nbiFalsa = http.createServer((req, res) => {
   assert.equal(JSON.parse(gravados['/presets/dmk']).configurations[0].name, 'dmk');
   assert.ok(gravados['/provisions/bootstrap'] && gravados['/presets/default'], 'básico que faltava foi criado');
   assert.ok(!gravados['/provisions/inform'] && !gravados['/presets/inform'], 'o que já existia (editado) não foi sobrescrito');
+  assert.ok(gravados['/virtual_parameters/dmk_wan_mac'], 'gravou o MAC da WAN');
   assert.deepEqual(apagados, ['/faults/A-1%3Admk'], 'falha antiga do canal dmk limpa (scripts novos rodam na próxima conexão)');
   apagados.length = 0;
   // "inform" ainda igual ao original do GenieACS: trocada pela versão que só usa a árvore do modelo
@@ -292,6 +298,43 @@ const nbiFalsa = http.createServer((req, res) => {
   assert.equal(r.status, 200); assert.ok(Array.isArray(r.json.aparelhos));
   r = await prisma('POST', '/api/integracao/reiniciar', { provedor: 'exemplo', pppoe: 'exemplo.ana' }, B);
   assert.equal(r.status, 200); assert.equal(tarefas.at(-1).name, 'reboot');
+
+  // 8c) Vínculo pelo login PPPoE, MAC ou IP, que fica FIXO no cliente
+  const get = (q) => prisma('GET', '/api/integracao/roteador?' + new URLSearchParams({ provedor: 'exemplo', ...q }), null, B);
+  r = await get({ mac: 'aa-bb-cc-00-00-22', ip: '100.65.1.90', cliente: 'contrato-7', nome: 'Carlos  Lima' });
+  assert.equal(r.status, 200); assert.equal(r.json.id, 'B-2', 'sem PPPoE: achou pelo MAC da WAN (qualquer formato)');
+  assert.deepEqual(r.json.vinculo, { por: 'mac', cliente: 'contrato-7' }); assert.equal(r.json.cliente, 'Carlos Lima'); assert.equal(r.json.mac, 'AA:BB:CC:00:00:22');
+  r = await get({ ip: '203.0.113.50', cliente: 'contrato-7' });
+  assert.equal(r.json.id, 'B-2', 'vínculo fixo: IP novo do cliente não solta o roteador');
+  r = await get({ ip: '100.65.1.90', cliente: 'contrato-8' });
+  assert.equal(r.status, 404, 'roteador já fixo em outro cliente não é pego pelo IP');
+  r = await get({ ip: '100.64.7.7', cliente: 'contrato-9', nome: 'BETO' });
+  assert.equal(r.json.id, 'B-3'); assert.equal(r.json.vinculo.por, 'ip', 'sem WAN lida: pelo IP de onde o roteador fala com o ACS');
+  r = await get({ mac: '11:22:33', cliente: 'x' });
+  assert.equal(r.status, 400); assert.equal(r.json.campo, 'mac');
+  r = await get({ ip: '999.1.1.1', cliente: 'x' });
+  assert.equal(r.json.campo, 'ip');
+  assert.equal((await get({})).status, 400, 'sem PPPoE, MAC, IP nem cliente');
+  assert.equal((await get({ cliente: 'contrato-sem-roteador' })).status, 404, 'só a chave, sem vínculo: não acha');
+  r = await prisma('GET', '/api/integracao/provedores/exemplo/roteadores', null, B);
+  assert.deepEqual(r.json.map((x) => [x.id, x.vinculo && x.vinculo.por]).sort(), [['B-1', 'pppoe'], ['B-2', 'mac'], ['B-3', 'ip']]);
+  r = await prisma('POST', '/api/integracao/wifi', { provedor: 'exemplo', cliente: 'contrato-7', ssid: 'CASA CARLOS' }, B);
+  assert.equal(tarefas.at(-1).id, 'B-2', 'Wi-Fi pelo vínculo fixo');
+  r = await prisma('POST', '/api/integracao/vincular', { provedor: 'exemplo', roteador: 'B-2', cliente: 'contrato-8', nome: 'DIANA' }, B);
+  assert.equal(r.status, 409, 'vincular na mão roteador de outro cliente: recusa');
+  r = await prisma('POST', '/api/integracao/vincular', { provedor: 'exemplo', roteador: 'B-1', cliente: 'contrato-8' }, B);
+  assert.equal(r.status, 409, 'roteador com PPPoE de outro login: recusa');
+  r = await prisma('POST', '/api/integracao/desvincular', { provedor: 'exemplo', cliente: 'contrato-7' }, B);
+  assert.equal(r.json.desfeitos, 1);
+  r = await prisma('POST', '/api/integracao/vincular', { provedor: 'exemplo', roteador: 'B-2', cliente: 'contrato-8', nome: 'DIANA' }, B);
+  assert.equal(r.status, 200); assert.deepEqual(r.json.vinculo, { por: 'manual', cliente: 'contrato-8' }); assert.equal(r.json.cliente, 'DIANA');
+  r = await get({ cliente: 'contrato-8', ip: '1.1.1.1' });
+  assert.equal(r.json.id, 'B-2', 'vínculo manual vale nas consultas seguintes');
+  r = await prisma('POST', '/api/integracao/vincular', { provedor: 'exemplo', roteador: 'A-1', cliente: 'contrato-8' }, B);
+  assert.equal(r.status, 404, 'roteador de outro provedor não é vinculado');
+  r = await starnet('GET', '/api/provedor/roteadores');
+  assert.ok(r.json.every((x) => x.id.startsWith('A-')), 'vínculos de um provedor não vazam para outro');
+
   r = await prisma('DELETE', '/api/integracao/provedores/novo-net', null, B);
   assert.equal(r.status, 200);
   assert.equal((await prisma('GET', '/api/integracao/provedores/novo-net', null, B)).status, 404);

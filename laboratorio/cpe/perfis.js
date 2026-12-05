@@ -7,6 +7,7 @@
  */
 const p = (v, t = 'xsd:string', w = false, oculto = false) => ({ v, t, w, oculto });
 const S = (v, w = false) => p(v, 'xsd:string', w);
+const p0 = (v, t) => p(v, t, false);
 const U = (v, w = false) => p(v, 'xsd:unsignedInt', w);
 const B = (v, w = false) => p(v, 'xsd:boolean', w);
 const SENHA = () => p('', 'xsd:string', true, true);
@@ -178,4 +179,112 @@ function tr181({ serial = 'TR181EX000042', pppoe = 'exemplo.ana', acs } = {}) {
   };
 }
 
-module.exports = { w4300f, huawei, tr181, regrasW4300f };
+
+/**
+ * ZTE H199A (TR-098, GPON, fictício): 8 SSIDs (1-4 em 2,4 GHz, 5-8 em 5 GHz, 1 e 5 com o MESMO nome) e
+ * 4 conexões WAN: PPPoE INTERNET na VLAN 10, IPoE/DHCP TR069 na VLAN 20, bridge IPTV na VLAN 30 e IP
+ * estático sem parâmetro de VLAN. VLAN e serviços nos parâmetros específicos do fabricante (X_ZTE-COM_*).
+ * A conexão principal vem do Layer3Forwarding.DefaultConnectionService.
+ */
+function zteH199a({ serial = 'ZTEGLAB00001', pppoe = 'starnet.maria', acs } = {}) {
+  const W = 'InternetGatewayDevice.WANDevice.1.WANConnectionDevice';
+  const p = {
+    'InternetGatewayDevice.DeviceSummary': S('InternetGatewayDevice:1.4[](Baseline:1, EthernetLAN:1, WiFiLAN:2)'),
+    'InternetGatewayDevice.DeviceInfo.Manufacturer': S('ZTE'), 'InternetGatewayDevice.DeviceInfo.ManufacturerOUI': S('ABCDEF'),
+    'InternetGatewayDevice.DeviceInfo.ModelName': S('H199A'), 'InternetGatewayDevice.DeviceInfo.ProductClass': S('H199A'),
+    'InternetGatewayDevice.DeviceInfo.Description': S('ONT GPON dual band (laboratorio)'), 'InternetGatewayDevice.DeviceInfo.SerialNumber': S(serial),
+    'InternetGatewayDevice.DeviceInfo.HardwareVersion': S('V1.0'), 'InternetGatewayDevice.DeviceInfo.SoftwareVersion': S('V9.0.10P1N12'),
+    'InternetGatewayDevice.DeviceInfo.ProvisioningCode': S(''), 'InternetGatewayDevice.DeviceInfo.UpTime': U(7200),
+    'InternetGatewayDevice.Time.CurrentLocalTime': p0('2026-12-05T02:00:00-03:00', 'xsd:dateTime'), 'InternetGatewayDevice.Time.LocalTimeZoneName': S('BRT+3'),
+    ...managementServer('InternetGatewayDevice'),
+    'InternetGatewayDevice.Layer3Forwarding.DefaultConnectionService': S(`${W}.1.WANPPPConnection.1.`),
+    'InternetGatewayDevice.WANDevice.1.WANCommonInterfaceConfig.WANAccessType': S('GPON'),
+    'InternetGatewayDevice.WANDevice.1.WANCommonInterfaceConfig.PhysicalLinkStatus': S('Up'),
+    [`${W}.1.X_ZTE-COM_WANGponLinkConfig.VLANIDMark`]: U(10, true), [`${W}.1.X_ZTE-COM_WANGponLinkConfig.802-1pMark`]: U(0, true),
+    [`${W}.1.WANPPPConnection.1.Enable`]: B(true, true), [`${W}.1.WANPPPConnection.1.Name`]: S('1_INTERNET_R_VID_10'),
+    [`${W}.1.WANPPPConnection.1.ConnectionType`]: S('IP_Routed', true), [`${W}.1.WANPPPConnection.1.ConnectionStatus`]: S('Connected'),
+    [`${W}.1.WANPPPConnection.1.Username`]: S(pppoe, true), [`${W}.1.WANPPPConnection.1.Password`]: SENHA(),
+    [`${W}.1.WANPPPConnection.1.ExternalIPAddress`]: S('177.20.30.40'), [`${W}.1.WANPPPConnection.1.RemoteIPAddress`]: S('177.20.0.1'),
+    [`${W}.1.WANPPPConnection.1.DNSServers`]: S('8.8.8.8,1.1.1.1'), [`${W}.1.WANPPPConnection.1.MACAddress`]: S('AA:BB:CC:10:00:01'),
+    [`${W}.1.WANPPPConnection.1.MaxMRUSize`]: U(1492, true), [`${W}.1.WANPPPConnection.1.Uptime`]: U(7000),
+    [`${W}.1.WANPPPConnection.1.X_ZTE-COM_ServiceList`]: S('INTERNET', true), [`${W}.1.WANPPPConnection.1.X_ZTE-COM_IPv6Address`]: S('2804:db8:aa::10'),
+    [`${W}.1.WANPPPConnection.1.Stats.EthernetBytesSent`]: U(123456789), [`${W}.1.WANPPPConnection.1.Stats.EthernetBytesReceived`]: U(987654321),
+    [`${W}.2.X_ZTE-COM_WANGponLinkConfig.VLANIDMark`]: U(20, true), [`${W}.2.X_ZTE-COM_WANGponLinkConfig.802-1pMark`]: U(5, true),
+    [`${W}.2.WANIPConnection.1.Enable`]: B(true, true), [`${W}.2.WANIPConnection.1.Name`]: S('2_TR069_R_VID_20'),
+    [`${W}.2.WANIPConnection.1.ConnectionType`]: S('IP_Routed', true), [`${W}.2.WANIPConnection.1.AddressingType`]: S('DHCP', true),
+    [`${W}.2.WANIPConnection.1.ConnectionStatus`]: S('Connected'), [`${W}.2.WANIPConnection.1.ExternalIPAddress`]: S('127.0.0.1'),
+    [`${W}.2.WANIPConnection.1.SubnetMask`]: S('255.0.0.0'), [`${W}.2.WANIPConnection.1.DefaultGateway`]: S('10.20.0.1'),
+    [`${W}.2.WANIPConnection.1.MACAddress`]: S('AA:BB:CC:10:00:02'), [`${W}.2.WANIPConnection.1.X_ZTE-COM_ServiceList`]: S('TR069', true),
+    [`${W}.3.X_ZTE-COM_WANGponLinkConfig.VLANIDMark`]: U(30, true),
+    [`${W}.3.WANIPConnection.1.Enable`]: B(true, true), [`${W}.3.WANIPConnection.1.Name`]: S('3_IPTV_B_VID_30'),
+    [`${W}.3.WANIPConnection.1.ConnectionType`]: S('IP_Bridged', true), [`${W}.3.WANIPConnection.1.ConnectionStatus`]: S('Connected'),
+    [`${W}.3.WANIPConnection.1.MACAddress`]: S('AA:BB:CC:10:00:03'), [`${W}.3.WANIPConnection.1.X_ZTE-COM_ServiceList`]: S('IPTV', true),
+    [`${W}.4.WANIPConnection.1.Enable`]: B(false, true), [`${W}.4.WANIPConnection.1.Name`]: S('4_OUTRO_R'),
+    [`${W}.4.WANIPConnection.1.ConnectionType`]: S('IP_Routed', true), [`${W}.4.WANIPConnection.1.AddressingType`]: S('Static', true),
+    [`${W}.4.WANIPConnection.1.ConnectionStatus`]: S('Disconnected'), [`${W}.4.WANIPConnection.1.ExternalIPAddress`]: S('203.0.113.10', true),
+    [`${W}.4.WANIPConnection.1.SubnetMask`]: S('255.255.255.248', true), [`${W}.4.WANIPConnection.1.DefaultGateway`]: S('203.0.113.9', true),
+    [`${W}.4.WANIPConnection.1.MACAddress`]: S('AA:BB:CC:10:00:04'),
+    'InternetGatewayDevice.LANDevice.1.LANHostConfigManagement.DHCPServerEnable': B(true, true),
+    'InternetGatewayDevice.LANDevice.1.LANHostConfigManagement.MinAddress': S('192.168.1.2', true), 'InternetGatewayDevice.LANDevice.1.LANHostConfigManagement.MaxAddress': S('192.168.1.254', true),
+    'InternetGatewayDevice.LANDevice.1.LANHostConfigManagement.SubnetMask': S('255.255.255.0', true), 'InternetGatewayDevice.LANDevice.1.LANHostConfigManagement.DNSServers': S('192.168.1.1', true),
+    'InternetGatewayDevice.LANDevice.1.LANHostConfigManagement.IPInterface.1.IPInterfaceIPAddress': S('192.168.1.1', true),
+    'InternetGatewayDevice.LANDevice.1.LANHostConfigManagement.IPInterface.1.IPInterfaceSubnetMask': S('255.255.255.0', true),
+    'InternetGatewayDevice.LANDevice.1.LANEthernetInterfaceConfig.1.Enable': B(true, true), 'InternetGatewayDevice.LANDevice.1.LANEthernetInterfaceConfig.1.Status': S('Up'),
+    'InternetGatewayDevice.LANDevice.1.LANEthernetInterfaceConfig.1.MACAddress': S('AA:BB:CC:20:00:01'), 'InternetGatewayDevice.LANDevice.1.LANEthernetInterfaceConfig.1.MaxBitRate': S('1000'),
+    'InternetGatewayDevice.LANDevice.1.LANEthernetInterfaceConfig.1.Stats.BytesSent': U(5555), 'InternetGatewayDevice.LANDevice.1.LANEthernetInterfaceConfig.1.Stats.BytesReceived': U(6666),
+    ...hosts98([['Celular-Maria', 'aa:bb:cc:30:00:11', '192.168.1.10', '802.11'], ['TV-Sala', 'aa:bb:cc:30:00:12', '192.168.1.11', 'Ethernet']]),
+  };
+  const redes = [['MARIA_CASA', true], ['MARIA_VISITA', false], ['SSID3', false], ['SSID4', false], ['MARIA_CASA', true], ['SSID6', false], ['SSID7', false], ['SSID8', false]];
+  redes.forEach(([ssid, ativo], i) => {
+    const n = i + 1, cinco = n > 4;
+    Object.assign(p, wlan98(n, { ssid, ativo, canal: cinco ? 44 : 6, auto: false, possiveis: cinco ? '36,40,44,48' : '1-13', padrao: cinco ? 'a,n,ac' : 'b,g,n' }));
+    p[`InternetGatewayDevice.LANDevice.1.WLANConfiguration.${n}.BSSID`] = S(`AA:BB:CC:40:00:0${n}`);
+  });
+  return { nome: 'ZTE H199A (8 SSIDs, 4 WANs)', deviceId: { Manufacturer: 'ZTE', OUI: 'ABCDEF', ProductClass: 'H199A', SerialNumber: serial }, acs, params: p };
+}
+
+/** TR-181 completo (fictício): IP -> PPP -> VLAN 100 -> Link -> Ethernet (Upstream), IPv6, rota padrão, LAN em bridge. */
+function tr181Completo({ serial = 'TR181LAB0099', pppoe = 'exemplo.bia', acs } = {}) {
+  return {
+    nome: 'TR-181 completo (PPPoE VLAN 100, IPv6)',
+    deviceId: { Manufacturer: 'Exemplo Networks', OUI: '001122', ProductClass: 'EX-BE9000', SerialNumber: serial },
+    acs,
+    params: {
+      'Device.RootDataModelVersion': S('2.15'),
+      'Device.DeviceInfo.Manufacturer': S('Exemplo Networks'), 'Device.DeviceInfo.ProductClass': S('EX-BE9000'), 'Device.DeviceInfo.ModelName': S('BE9000'),
+      'Device.DeviceInfo.SerialNumber': S(serial), 'Device.DeviceInfo.HardwareVersion': S('B2'), 'Device.DeviceInfo.SoftwareVersion': S('5.0.4'),
+      'Device.DeviceInfo.ProvisioningCode': S(''), 'Device.DeviceInfo.UpTime': U(86400),
+      ...managementServer('Device'),
+      'Device.Ethernet.Interface.1.Upstream': B(true), 'Device.Ethernet.Interface.1.Status': S('Up'), 'Device.Ethernet.Interface.1.MACAddress': S('11:22:33:44:00:01'),
+      'Device.Ethernet.Interface.1.CurrentBitRate': U(1000), 'Device.Ethernet.Interface.1.Stats.BytesSent': U(111), 'Device.Ethernet.Interface.1.Stats.BytesReceived': U(222),
+      'Device.Ethernet.Interface.2.Upstream': B(false), 'Device.Ethernet.Interface.2.Status': S('Up'), 'Device.Ethernet.Interface.2.MACAddress': S('11:22:33:44:00:02'), 'Device.Ethernet.Interface.2.Name': S('LAN1'),
+      'Device.Ethernet.Link.1.LowerLayers': S('Device.Ethernet.Interface.1'), 'Device.Ethernet.Link.1.MACAddress': S('11:22:33:44:00:11'),
+      'Device.Ethernet.Link.2.LowerLayers': S('Device.Bridging.Bridge.1.Port.1'), 'Device.Ethernet.Link.2.MACAddress': S('11:22:33:44:00:12'),
+      'Device.Ethernet.VLANTermination.1.Enable': B(true, true), 'Device.Ethernet.VLANTermination.1.LowerLayers': S('Device.Ethernet.Link.1'), 'Device.Ethernet.VLANTermination.1.VLANID': U(100, true),
+      'Device.Bridging.Bridge.1.Port.1.ManagementPort': B(true), 'Device.Bridging.Bridge.1.Port.1.LowerLayers': S('Device.Bridging.Bridge.1.Port.2'),
+      'Device.Bridging.Bridge.1.Port.2.LowerLayers': S('Device.Ethernet.Interface.2'),
+      'Device.PPP.Interface.1.Enable': B(true, true), 'Device.PPP.Interface.1.LowerLayers': S('Device.Ethernet.VLANTermination.1'), 'Device.PPP.Interface.1.ConnectionStatus': S('Connected'),
+      'Device.PPP.Interface.1.Username': S(pppoe, true), 'Device.PPP.Interface.1.Password': SENHA(), 'Device.PPP.Interface.1.CurrentMRUSize': U(1492),
+      'Device.PPP.Interface.1.PPPoE.SessionID': U(77), 'Device.PPP.Interface.1.IPCP.LocalIPAddress': S('127.0.0.1'), 'Device.PPP.Interface.1.IPCP.RemoteIPAddress': S('100.64.0.1'),
+      'Device.IP.Interface.1.Enable': B(true, true), 'Device.IP.Interface.1.Status': S('Up'), 'Device.IP.Interface.1.Name': S('wan'), 'Device.IP.Interface.1.LowerLayers': S('Device.PPP.Interface.1'),
+      'Device.IP.Interface.1.MaxMTUSize': U(1492), 'Device.IP.Interface.1.IPv4Address.1.IPAddress': S('127.0.0.1'), 'Device.IP.Interface.1.IPv4Address.1.AddressingType': S('IPCP'),
+      'Device.IP.Interface.1.IPv6Address.1.IPAddress': S('2001:db8:99::20'), 'Device.IP.Interface.1.IPv6Prefix.1.Prefix': S('2001:db8:9900::/56'),
+      'Device.IP.Interface.2.Enable': B(true, true), 'Device.IP.Interface.2.Name': S('lan'), 'Device.IP.Interface.2.LowerLayers': S('Device.Ethernet.Link.2'),
+      'Device.IP.Interface.2.IPv4Address.1.IPAddress': S('192.168.10.1'), 'Device.IP.Interface.2.IPv4Address.1.SubnetMask': S('255.255.255.0'),
+      'Device.DHCPv4.Server.Pool.1.Enable': B(true, true), 'Device.DHCPv4.Server.Pool.1.Interface': S('Device.IP.Interface.2'),
+      'Device.DHCPv4.Server.Pool.1.MinAddress': S('192.168.10.10', true), 'Device.DHCPv4.Server.Pool.1.MaxAddress': S('192.168.10.200', true),
+      'Device.Routing.Router.1.IPv4Forwarding.1.Enable': B(true), 'Device.Routing.Router.1.IPv4Forwarding.1.DestIPAddress': S(''), 'Device.Routing.Router.1.IPv4Forwarding.1.DestSubnetMask': S(''),
+      'Device.Routing.Router.1.IPv4Forwarding.1.GatewayIPAddress': S('100.64.0.1'), 'Device.Routing.Router.1.IPv4Forwarding.1.Interface': S('Device.IP.Interface.1'),
+      'Device.DNS.Client.Server.1.DNSServer': S('9.9.9.9'), 'Device.DNS.Client.Server.1.Interface': S('Device.IP.Interface.1'),
+      'Device.Hosts.HostNumberOfEntries': U(3),
+      'Device.WiFi.Radio.1.OperatingFrequencyBand': S('2.4GHz'), 'Device.WiFi.Radio.1.Channel': U(1, true), 'Device.WiFi.Radio.1.AutoChannelEnable': B(true, true), 'Device.WiFi.Radio.1.PossibleChannels': S('1-11'),
+      'Device.WiFi.Radio.2.OperatingFrequencyBand': S('5GHz'), 'Device.WiFi.Radio.2.Channel': U(149, true), 'Device.WiFi.Radio.2.AutoChannelEnable': B(true, true), 'Device.WiFi.Radio.2.PossibleChannels': S('36,40,149'),
+      'Device.WiFi.SSID.1.SSID': S('BIA_CASA', true), 'Device.WiFi.SSID.1.Enable': B(true, true), 'Device.WiFi.SSID.1.LowerLayers': S('Device.WiFi.Radio.1.'), 'Device.WiFi.SSID.1.BSSID': S('11:22:33:44:00:31'),
+      'Device.WiFi.SSID.2.SSID': S('BIA_CASA', true), 'Device.WiFi.SSID.2.Enable': B(true, true), 'Device.WiFi.SSID.2.LowerLayers': S('Device.WiFi.Radio.2.'), 'Device.WiFi.SSID.2.BSSID': S('11:22:33:44:00:32'),
+      'Device.WiFi.AccessPoint.1.SSIDReference': S('Device.WiFi.SSID.1.'), 'Device.WiFi.AccessPoint.1.Security.KeyPassphrase': SENHA(),
+      'Device.WiFi.AccessPoint.2.SSIDReference': S('Device.WiFi.SSID.2.'), 'Device.WiFi.AccessPoint.2.Security.KeyPassphrase': SENHA(),
+    },
+  };
+}
+
+module.exports = { w4300f, huawei, tr181, zteH199a, tr181Completo, regrasW4300f };

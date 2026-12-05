@@ -75,7 +75,8 @@ function iniciarProcesso(nome, arquivo, env) {
 
   // 3) Painel DMK ACS em modo simulação
   log('painel DMK ACS…');
-  iniciarProcesso('painel', path.join(AQUI, '..', 'servidor', 'servidor.js'), {
+  // LAB_PAINEL: outro servidor.js (ex.: versão anterior, para testar atualização e retorno)
+  iniciarProcesso('painel', process.env.LAB_PAINEL || path.join(AQUI, '..', 'servidor', 'servidor.js'), {
     DMK_ACS_MODO: 'simulacao', DMK_ACS_PORTA: PORTAS.painel, DMK_ACS_NBI: `http://127.0.0.1:${PORTAS.nbi}`,
     DMK_ACS_DADOS: path.join(DADOS, 'painel'), DMK_ACS_ENDERECO_AVULSOS: `http://127.0.0.1:${PORTAS.cwmp}`, DMK_ACS_ONLINE_MIN: 11,
   });
@@ -87,8 +88,8 @@ function iniciarProcesso(nome, arquivo, env) {
   const B = { Authorization: `Bearer ${segredo}` };
   await pedir('PUT', `${painel}/api/integracao/provedores/starnet`, { nome: 'Starnet Fibra (fictício)', enderecoAcs: `http://127.0.0.1:${PORTAS.cwmp}/starnet` }, B);
   await pedir('PUT', `${painel}/api/integracao/provedores/exemplo`, { nome: 'Provedor Exemplo (fictício)', enderecoAcs: `http://127.0.0.1:${PORTAS.cwmp}/exemplo` }, B);
-  await pedir('PUT', `${painel}/api/integracao/provedores/starnet/clientes`, { clientes: { 'starnet.carlos': 'CARLOS ALBERTO TESTE', 'starnet.joao': 'JOÃO DA SILVA TESTE' } }, B);
-  await pedir('PUT', `${painel}/api/integracao/provedores/exemplo/clientes`, { clientes: { 'exemplo.ana': 'ANA PAULA TESTE' } }, B);
+  await pedir('PUT', `${painel}/api/integracao/provedores/starnet/clientes`, { clientes: { 'starnet.carlos': 'CARLOS ALBERTO TESTE', 'starnet.joao': 'JOÃO DA SILVA TESTE', 'starnet.maria': 'MARIA DE SOUZA TESTE' } }, B);
+  await pedir('PUT', `${painel}/api/integracao/provedores/exemplo/clientes`, { clientes: { 'exemplo.ana': 'ANA PAULA TESTE', 'exemplo.bia': 'BEATRIZ LIMA TESTE' } }, B);
 
   // 5) Roteadores simulados
   const semRegras = process.env.LAB_SEM_REGRAS === '1';
@@ -97,6 +98,8 @@ function iniciarProcesso(nome, arquivo, env) {
     [perfis.w4300f({ acs: acs('starnet') }), 17001],
     [perfis.huawei({ acs: acs('starnet') }), 17002],
     [perfis.tr181({ acs: acs('exemplo') }), 17003],
+    [perfis.zteH199a({ acs: acs('starnet') }), 17004],
+    [perfis.tr181Completo({ acs: acs('exemplo') }), 17005],
   ];
   const cpes = lista.map(([perfil, porta]) => {
     if (semRegras) delete perfil.regras;

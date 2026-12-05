@@ -1,4 +1,4 @@
-# DMK ACS — integração com o DMK Prisma (API v1.3)
+# DMK ACS — integração com o DMK Prisma (API v1.6)
 
 Documento de referência para quem programa o lado do **DMK Prisma**. O DMK ACS gerencia os roteadores
 dos clientes por TR-069 (GenieACS por baixo) e o Prisma distribui o módulo para os provedores dele.
@@ -51,7 +51,12 @@ DMK Prisma (Central e empresas) ──HTTP local──> http://127.0.0.1:7580/ap
 | DELETE | `/api/integracao/provedores/:id` | Tira o provedor do ACS (empresa excluída). Os roteadores ficam sem dono |
 | PUT | `/api/integracao/provedores/:id/clientes` | Nomes na lista do módulo: `{ clientes: { "login.pppoe": "NOME" } }` — **substitui** a lista (até 5 MB) |
 | POST | `/api/integracao/ticket` | Link de entrada: `{ papel:"provedor", provedor:id, nome:"Operador" }` ou `{ papel:"central", nome }` → `{ caminho:"entrar?ticket=…" }` |
-| GET | `/api/integracao/roteador?provedor=id&pppoe=login` | Roteador do assinante: `{ id, serial, fabricante, modelo, versao, pppoe, cliente, ssid, ip, canal24, canal5, ultimoContato, online }` |
+| GET | `/api/integracao/roteador?provedor=id&pppoe=login` | Roteador do assinante: `{ id, serial, fabricante, modelo, versao, pppoe, cliente, vinculo, mac, ssid, ip, canal24, canal5, ultimoContato, online }`. Aceita também `&mac=&ip=&cliente=&nome=` (ver **Quem é o cliente**) |
+| GET | `/api/integracao/inventario?provedor=id&pppoe=login` | Inventário do roteador do cliente (somente leitura; aceita `mac`, `ip`, `cliente` como em `/roteador`): `{ id, modeloDados, resumo, estado, equipamento, wans[], lan, wifi[], coleta }`. Cada valor vem como `{ v, sit, origem, lidoEm }` (`sit`: `ok`, `desatualizado`, `nao-informado`, `nao-coletado`). Sem credenciais e sem dados de gerência |
+| POST | `/api/integracao/inventario/atualizar` | `{ provedor, pppoe }` (ou `mac`, `ip`, `cliente`) → `{ situacao: "aplicado" ou "na-fila", texto, inventario }`. Na fila: `inventario.coleta.pendente` diz que aguarda o próximo contato |
+| GET | `/api/integracao/provedores/:id/roteadores` | Todos os roteadores do provedor, no mesmo formato (para escolher na mão o roteador de um cliente) |
+| POST | `/api/integracao/vincular` | Vínculo na mão: `{ provedor, roteador: id, cliente, pppoe?, nome? }`. 409 se o roteador já é de outro cliente ou está com o PPPoE de outro login |
+| POST | `/api/integracao/desvincular` | `{ provedor, cliente }` → `{ ok, desfeitos }` |
 | POST | `/api/integracao/wifi` | `{ provedor, pppoe, ssid, senha? }` → `{ situacao: "aplicado" \| "na-fila" }`. Senha vazia troca só o nome |
 | POST | `/api/integracao/canal` | `{ provedor, pppoe, faixa: "24" \| "5", canal: "auto" \| número }` → `{ situacao }` |
 | GET | `/api/integracao/aparelhos?provedor=id&pppoe=login` | Lê do roteador NA HORA quem está conectado: `{ situacao, lidoEm, aparelhos: [{ nome, mac, ip, conexao, wifi }] }` |
@@ -74,6 +79,16 @@ Detalhes:
   Os aparelhos do cliente podem desconectar por alguns segundos.
 - `aparelhos`: lista pesada, lida só sob pedido (não guarde em loop). `conexao` = "Wi-Fi 2,4 GHz", "Wi-Fi 5 GHz",
   "Wi-Fi" ou "Cabo"; `wifi` = true/false. Com `situacao: "na-fila"` vem a última leitura (`lidoEm`) ou lista vazia.
+- **Quem é o cliente** (roteador, wifi, canal, aparelhos, reiniciar): `pppoe`, `mac`, `ip`, `cliente` e `nome`, no corpo
+  ou na consulta. `cliente` é a chave estável do cadastro no Prisma (ex.: `contrato-12`); sem ela vale o `pppoe`.
+  O ACS procura nesta ordem: **vínculo fixo** do cliente → `pppoe` lido do roteador → `mac` da WAN → `ip` de internet
+  (ou o IP de onde o roteador fala com o ACS). O que achar fica **fixo** no cliente (`vinculo: { por: "pppoe"|"mac"|"ip"|"manual", cliente }`):
+  IP novo não solta o roteador. Roteador já ligado a outro cliente, ou com o PPPoE de outro login, nunca é pego por MAC/IP.
+  O vínculo cai sozinho se o roteador sair do provedor ou passar a ter o PPPoE de outro login. Mais de um roteador com
+  o mesmo MAC/IP: 409 (vincule na mão). Só `cliente` acha pelo vínculo fixo.
+- `mac` = MAC da WAN do roteador (`AA:BB:CC:DD:EE:FF`), o mesmo que o concentrador PPPoE/DHCP vê como caller-id.
+- Os scripts do ACS só consultam a raiz do modelo do roteador (TR-098 `InternetGatewayDevice` ou TR-181 `Device`):
+  modelos Intelbras/Realtek recusam com 9003 ("Invalid arguments") a consulta à raiz que não têm.
 - Tickets valem **60 s e uma vez só**. Abra no navegador `https://acs.danilodss.com.br/` + `caminho`
   (nova aba). Não use iframe: o cookie do ACS é do domínio dele.
 
@@ -94,7 +109,7 @@ curl -s -H "Authorization: Bearer $K" "$A/api/integracao/roteador?provedor=starn
 
 No roteador/ONU (tela TR-069 / Gerenciamento remoto): ACS URL = `enderecoAcs` do provedor; usuário e senha
 do ACS em branco (o ACS não confere); Inform periódico ligado, 300 s. O roteador aparece no módulo do
-provedor em até 5 min, com o login PPPoE lido do próprio equipamento. Portas que precisam estar abertas
+provedor em até 5 min, com o login PPPoE lido do próprio equipamento (sem PPPoE, o Prisma liga pelo MAC ou IP). Portas que precisam estar abertas
 na VPS: 7547 e 7567 (TCP) — já conferidas em produção.
 
 ## 6. Segurança (obrigatório no lado do Prisma)

@@ -36,6 +36,8 @@ const { criarSessoes } = require('./lib/sessao');
 const { criarContas } = require('./lib/contas');
 const seg = require('./lib/seguranca');
 const scripts = require('./lib/scripts-genieacs');
+const inventarioGenie = require('./lib/inventario-genieacs');
+const { criarRedesWifi } = require('./lib/redes-wifi');
 
 const RAIZ = path.resolve(__dirname, '..');
 const VERSAO = (() => { try { return fs.readFileSync(path.join(RAIZ, 'VERSION'), 'utf8').trim(); } catch { return '0.0.0'; } })();
@@ -70,6 +72,7 @@ const banco = criarArmazenamento(CFG.dados);
 const contas = criarContas(CFG.dados);
 const guarda = seg.criarGuarda(CFG.dados);
 const sessoes = criarSessoes(lerSegredo());
+const redesWifi = criarRedesWifi({ nbi, dados: CFG.dados, log });
 
 // Primeiro acesso: enquanto não existe admin, só quem tem este código (no servidor) cria o primeiro.
 // Impede que um estranho que ache o painel na internet crie a conta antes de você.
@@ -101,6 +104,9 @@ async function instalarScriptsNoAcs() {
     for (const [nome, s] of Object.entries(scripts.VIRTUAIS)) await nbi.gravarVirtual(nome, s);
     await nbi.gravarProvision('dmk', scripts.PROVISION);
     await nbi.gravarPreset('dmk', scripts.PRESET);
+    // Inventário (somente leitura): provisions e presets próprios, cada um no seu canal
+    for (const [nome, s] of Object.entries(inventarioGenie.PROVISIONS)) await nbi.gravarProvision(nome, s);
+    for (const [nome, p] of Object.entries(inventarioGenie.PRESETS)) await nbi.gravarPreset(nome, p);
     // Falhas dos scripts antigos: sem isso o GenieACS pula o canal por minutos/horas (espera dobrando)
     const limpas = await nbi.limparFalhas(canais);
     if (limpas) log(`GenieACS: ${limpas} falha(s) antiga(s) dos canais ${canais.join(', ')} limpa(s); os roteadores rodam os scripts novos na próxima conexão.`);
@@ -118,7 +124,7 @@ const PROJECAO = [
   '_id', '_lastInform', '_registered', '_tags',
   '_deviceId._Manufacturer', '_deviceId._ProductClass', '_deviceId._SerialNumber',
   'VirtualParameters.dmk_pppoe', 'VirtualParameters.dmk_wifi_ssid',
-  'VirtualParameters.dmk_wan_ip', 'VirtualParameters.dmk_canal_24', 'VirtualParameters.dmk_canal_5',
+  'VirtualParameters.dmk_wan_ip', 'VirtualParameters.dmk_wan_mac', 'VirtualParameters.dmk_canal_24', 'VirtualParameters.dmk_canal_5',
   'InternetGatewayDevice.DeviceInfo.SoftwareVersion', 'Device.DeviceInfo.SoftwareVersion',
   'InternetGatewayDevice.ManagementServer.ConnectionRequestURL', 'Device.ManagementServer.ConnectionRequestURL',
 ];
@@ -153,12 +159,37 @@ function gravarClientes(provedor, mapa) {
   fs.renameSync(arq + '.tmp', arq);
 }
 
-function paraTela(doc, clientes = {}) {
+/**
+ * Vínculo FIXO roteador <-> cliente do provedor (dados/vinculos.json), criado quando o DMK Prisma acha o
+ * roteador do cliente pelo login PPPoE, pelo MAC da WAN ou pelo IP (ou quando o provedor escolhe na mão):
+ *   { "starnet": { "<id do roteador>": { cliente, pppoe, nome, por: "pppoe"|"mac"|"ip"|"manual", em } } }
+ * Assim o roteador continua ligado ao cliente mesmo sem PPPoE (DHCP/IPoE) e quando o IP muda.
+ */
+function lerArquivoVinculos() {
+  try { return JSON.parse(fs.readFileSync(path.join(CFG.dados, 'vinculos.json'), 'utf8')) || {}; } catch { return {}; }
+}
+const lerVinculos = (provedor) => (provedor && lerArquivoVinculos()[provedor]) || {};
+function gravarVinculos(provedor, mapa) {
+  const d = lerArquivoVinculos();
+  if (mapa && Object.keys(mapa).length) d[provedor] = mapa; else delete d[provedor];
+  const arq = path.join(CFG.dados, 'vinculos.json');
+  fs.writeFileSync(arq + '.tmp', JSON.stringify(d), { mode: 0o600 });
+  fs.renameSync(arq + '.tmp', arq);
+}
+/** MAC em AA:BB:CC:DD:EE:FF ('' se não for um MAC). */
+function macNormal(v) {
+  const s = String(v || '').toUpperCase().replace(/[^0-9A-F]/g, '');
+  return s.length === 12 && !/^0+$/.test(s) ? s.match(/../g).join(':') : '';
+}
+
+function paraTela(doc, clientes = {}, vinculos = {}) {
   const ultimo = doc._lastInform ? new Date(doc._lastInform) : null;
   const cr = valor(doc, 'InternetGatewayDevice.ManagementServer.ConnectionRequestURL') || valor(doc, 'Device.ManagementServer.ConnectionRequestURL');
   let ip = '';
   try { ip = cr ? new URL(cr).hostname : ''; } catch { /* sem IP */ }
-  const pppoe = valor(doc, 'VirtualParameters.dmk_pppoe');
+  const doRoteador = valor(doc, 'VirtualParameters.dmk_pppoe');
+  const v = vinculos[doc._id];
+  const pppoe = doRoteador || (v && v.pppoe) || '';
   const wanIp = valor(doc, 'VirtualParameters.dmk_wan_ip');
   return {
     id: doc._id,
@@ -167,7 +198,9 @@ function paraTela(doc, clientes = {}) {
     modelo: valor(doc, '_deviceId._ProductClass'),
     versao: valor(doc, 'InternetGatewayDevice.DeviceInfo.SoftwareVersion') || valor(doc, 'Device.DeviceInfo.SoftwareVersion'),
     pppoe,
-    cliente: (pppoe && clientes[pppoe]) || '',
+    cliente: (pppoe && clientes[pppoe]) || (v && v.nome) || '',
+    vinculo: v ? { por: v.por, cliente: v.cliente } : doRoteador ? { por: 'pppoe', cliente: doRoteador } : null,
+    mac: macNormal(valor(doc, 'VirtualParameters.dmk_wan_mac')),
     ssid: valor(doc, 'VirtualParameters.dmk_wifi_ssid'),
     ip: wanIp || ip,   // IP de internet do roteador (WAN); sem ele, o IP de onde o roteador fala com o ACS
     canal24: lerCanal(valor(doc, 'VirtualParameters.dmk_canal_24')),
@@ -178,10 +211,10 @@ function paraTela(doc, clientes = {}) {
 }
 
 /** Roteadores com a marca (tag) dada, prontos para a tela. */
-async function roteadoresDaChave(chave, clientes = lerClientes()) {
+async function roteadoresDaChave(chave, clientes = lerClientes(), vinculos = {}) {
   if (!chave) return [];
   const docs = await nbi.dispositivos({ _tags: chave }, PROJECAO);
-  return docs.map((d) => paraTela(d, clientes));
+  return docs.map((d) => paraTela(d, clientes, vinculos));
 }
 
 /** Confere que o roteador tem MESMO essa marca antes de qualquer comando. */
@@ -262,9 +295,9 @@ async function trocarWifi(id, { ssid, senha }) {
 }
 const reiniciar = (id) => nbi.tarefa(id, { name: 'reboot' });
 async function lerAgora(id, provedor) {
-  const situacao = await nbi.tarefa(id, { name: 'getParameterValues', parameterNames: ['VirtualParameters.dmk_pppoe', 'VirtualParameters.dmk_wifi_ssid', 'VirtualParameters.dmk_wan_ip', 'VirtualParameters.dmk_canal_24', 'VirtualParameters.dmk_canal_5'] });
+  const situacao = await nbi.tarefa(id, { name: 'getParameterValues', parameterNames: ['VirtualParameters.dmk_pppoe', 'VirtualParameters.dmk_wifi_ssid', 'VirtualParameters.dmk_wan_ip', 'VirtualParameters.dmk_wan_mac', 'VirtualParameters.dmk_canal_24', 'VirtualParameters.dmk_canal_5'] });
   const [doc] = await nbi.dispositivos({ _id: id }, PROJECAO);
-  return { situacao, roteador: doc ? paraTela(doc, lerClientes(provedor)) : null };
+  return { situacao, roteador: doc ? paraTela(doc, lerClientes(provedor), lerVinculos(provedor)) : null };
 }
 
 // Endereço do ACS de um cliente avulso: <base>/c/<CÓDIGO>
@@ -383,7 +416,8 @@ const ctx = {
   CFG, VERSAO, log, nbi, banco, contas, guarda, sessoes, seg, scripts, estadoAcs, Erro400,
   rota, enviar, arquivo, lerCorpo, ipDe, cookie, definirCookie, exigirSessao, lerSegredo, codigoPrimeiroAcesso,
   roteadoresDaChave, roteadorDaChave, validarWifi, trocarWifi, reiniciar, lerAgora, paraTela, lerClientes, gravarClientes, PROJECAO,
-  validarCanal, trocarCanal, lerAparelhos, canalAtual,
+  lerVinculos, gravarVinculos, macNormal, valor,
+  validarCanal, trocarCanal, lerAparelhos, canalAtual, redesWifi,
   enderecoAvulso, chaveAvulso, chaveProvedor,
 };
 
@@ -407,7 +441,7 @@ rota('GET', '/app/sw.js', async (req, res) => arquivo(req, res, 'app-sw.js'));
 rota('GET', '/assets/([a-z0-9-]+\\.(?:css|js|svg|png))', async (req, res, m) => arquivo(req, res, 'assets/' + m[1]));
 rota('GET', '/saude', async (req, res) => enviar(res, 200, { ok: true, versao: VERSAO, scriptsNoAcs: estadoAcs.scriptsOk, erroAcs: estadoAcs.erro || undefined }));
 
-for (const m of ['acesso', 'central', 'provedor', 'app', 'integracao']) require(`./rotas/${m}`)(ctx);
+for (const m of ['acesso', 'central', 'provedor', 'app', 'inventario', 'integracao']) require(`./rotas/${m}`)(ctx);
 
 const servidor = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://local');
