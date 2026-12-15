@@ -104,7 +104,10 @@
     ],
   });
 
+  const versaoPainel = DMK.atualizacao.iniciar({ botao: $('[data-versao]'), pedirCodigo, tratarErro });
+
   async function carregar(manual = false) {
+    if (versaoPainel.emAndamento()) return;   // o painel está reiniciando: a janela da atualização cuida da reconexão
     try {
       resumo = await api('GET', '../api/central/resumo');
       $('[data-usuario]').textContent = resumo.usuario || '';
@@ -399,7 +402,7 @@
     const alvo = $('[data-sec="seguranca"]');
     let d;
     try { d = await api('GET', '../api/central/seguranca'); } catch (e) { return tratarErro(e); }
-    const evento = { entrada: 'Entrou', saida: 'Saiu', 'entrada-recusada': 'Entrada recusada', 'conta-bloqueada': 'Conta bloqueada', 'ip-bloqueado': 'IP bloqueado', 'ip-desbloqueado': 'IP desbloqueado', 'admin-criado': 'Admin criado', 'senha-alterada': 'Senha trocada', 'recuperacao-renovada': 'Códigos de recuperação novos', 'segredo-revelado': 'Segredo do Prisma visto', 'segredo-trocado': 'Segredo do Prisma trocado', 'app-entrada': 'Cliente entrou no app', 'app-entrada-recusada': 'App: entrada recusada', 'app-wifi': 'App: Wi-Fi trocado', 'app-reiniciar': 'App: reiniciou', 'wifi-alterado': 'Wi-Fi trocado', 'roteador-reiniciado': 'Roteador reiniciado', 'provedor-alterado': 'Provedor alterado', 'avulso-criado': 'Cliente avulso criado', 'avulso-nova-senha': 'Senha provisória gerada', 'primeiro-acesso-codigo-errado': 'Primeiro acesso: código errado', 'app-canal': 'App: canal trocado', 'app-conta-bloqueada': 'App: conta bloqueada', 'app-senha-alterada': 'App: cliente trocou a senha', 'avulso-alterado': 'Cliente avulso alterado', 'avulso-excluido': 'Cliente avulso excluído', 'canal-alterado': 'Canal trocado', 'config-alterada': 'Configuração alterada', 'integracao-canal': 'Prisma: canal trocado', 'integracao-reiniciar': 'Prisma: reiniciou', 'integracao-wifi': 'Prisma: Wi-Fi trocado', 'padrao-ssid-alterado': 'Padrão de nome do Wi-Fi alterado', 'provedor-criado': 'Provedor criado', 'provedor-excluido': 'Provedor excluído', 'roteador-desvinculado': 'Roteador desvinculado', 'roteador-vinculado': 'Roteador vinculado', 'wifi-principais': 'Redes principais marcadas', 'wifi-principais-removidas': 'Redes principais removidas', 'wifi-redes-alteradas': 'Redes Wi-Fi alteradas', 'wifi-regra-modelo': 'Regra de Wi-Fi do modelo salva', 'wifi-regra-modelo-removida': 'Regra de Wi-Fi do modelo removida' };
+    const evento = { entrada: 'Entrou', saida: 'Saiu', 'entrada-recusada': 'Entrada recusada', 'conta-bloqueada': 'Conta bloqueada', 'ip-bloqueado': 'IP bloqueado', 'ip-desbloqueado': 'IP desbloqueado', 'admin-criado': 'Admin criado', 'senha-alterada': 'Senha trocada', 'recuperacao-renovada': 'Códigos de recuperação novos', 'segredo-revelado': 'Segredo do Prisma visto', 'segredo-trocado': 'Segredo do Prisma trocado', 'app-entrada': 'Cliente entrou no app', 'app-entrada-recusada': 'App: entrada recusada', 'app-wifi': 'App: Wi-Fi trocado', 'app-reiniciar': 'App: reiniciou', 'wifi-alterado': 'Wi-Fi trocado', 'roteador-reiniciado': 'Roteador reiniciado', 'provedor-alterado': 'Provedor alterado', 'avulso-criado': 'Cliente avulso criado', 'avulso-nova-senha': 'Senha provisória gerada', 'primeiro-acesso-codigo-errado': 'Primeiro acesso: código errado', 'app-canal': 'App: canal trocado', 'atualizacao-pedida': 'Atualização do painel pedida', 'app-conta-bloqueada': 'App: conta bloqueada', 'app-senha-alterada': 'App: cliente trocou a senha', 'avulso-alterado': 'Cliente avulso alterado', 'avulso-excluido': 'Cliente avulso excluído', 'canal-alterado': 'Canal trocado', 'config-alterada': 'Configuração alterada', 'integracao-canal': 'Prisma: canal trocado', 'integracao-reiniciar': 'Prisma: reiniciou', 'integracao-wifi': 'Prisma: Wi-Fi trocado', 'padrao-ssid-alterado': 'Padrão de nome do Wi-Fi alterado', 'provedor-criado': 'Provedor criado', 'provedor-excluido': 'Provedor excluído', 'roteador-desvinculado': 'Roteador desvinculado', 'roteador-vinculado': 'Roteador vinculado', 'wifi-principais': 'Redes principais marcadas', 'wifi-principais-removidas': 'Redes principais removidas', 'wifi-redes-alteradas': 'Redes Wi-Fi alteradas', 'wifi-regra-modelo': 'Regra de Wi-Fi do modelo salva', 'wifi-regra-modelo-removida': 'Regra de Wi-Fi do modelo removida' };
     const conta = d.conta
       ? `<div class="dados">
           <div class="dado">${ic('usuario')}<div><small>Administrador</small><strong>${esc(d.conta.usuario)}</strong></div></div>
@@ -438,7 +441,7 @@
     const regs = d.registros.map((r) => {
       const tipo = tipoEvento(r.evento);
       const quem = [r.usuario || r.por || r.codigo, r.ip].filter(Boolean).join(' · ');
-      const extra = [r.provedor && `provedor ${r.provedor}`, r.avulso && `avulso ${r.avulso}`, r.roteador].filter(Boolean).join(' · ');
+      const extra = [r.provedor && `provedor ${r.provedor}`, r.avulso && `avulso ${r.avulso}`, r.roteador, r.evento === 'atualizacao-pedida' && `${r.de} para ${r.para}`].filter(Boolean).join(' · ');
       return { r, tipo, texto: evento[r.evento] || r.evento, quem, extra };
     });
     const filtroSeg = { tipo: 'todos', busca: '' };
@@ -559,6 +562,7 @@
       <li><strong>Segurança</strong>: sua conta, IPs bloqueados e o registro de acessos.</li>
       <li><strong>Conexão</strong>: endereço dos clientes avulsos e a chave de integração com o DMK Prisma.</li>
       <li><strong>Sem dono</strong>: roteadores que chegaram por um endereço que ninguém usa (configurados errado).</li>
+      <li><strong>Versão</strong> (no topo): mostra a versão em uso e avisa quando sai uma nova. "Atualizar agora" pede o código do app autenticador, testa a versão nova antes de trocar e volta sozinho para a atual se ela não subir. Os roteadores não são alterados.</li>
     </ol>`));
 
   irPara(secao);

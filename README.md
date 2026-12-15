@@ -152,6 +152,8 @@ curl -fsSL https://raw.githubusercontent.com/89AE-5978/dmk-acs/main/dmk-acs.sh |
 - Sem perguntas (para scripts): `... | sudo bash -s -- instalar --dominio=acs.exemplo.com.br`, `... -s -- atualizar`, `... -s -- dados`, `... -s -- remover --confirmar`.
 
 O atualizador testa a versão nova antes de trocar, guarda um backup único (`/opt/dmk-acs/backups/ultimo.tar.gz`) e volta sozinho se não subir.
+
+Também pela Central: o botão da versão, no topo, mostra a versão em uso e a disponível e tem **Atualizar agora** (só o administrador, com o código do app autenticador). O painel continua sem root: ele deixa um pedido, e a unidade `dmk-acs-atualizar` instala sempre a versão oficial. Detalhes em `docs/ATUALIZACAO-1.10.0.md`.
 O removedor apaga só o que o módulo criou (serviços `dmk-acs-*`, usuário `dmkacs`, regras de firewall, site `dmk-acs.conf` do nginx e o certificado dele, a pasta `/opt/dmk-acs`); DMK Prisma e outros sistemas não são tocados.
 
 Tudo do módulo fica em **`/opt/dmk-acs`** (painel, GenieACS, MongoDB próprio, dados, backup).

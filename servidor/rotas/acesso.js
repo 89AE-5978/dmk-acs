@@ -17,7 +17,7 @@ const crypto = require('node:crypto');
 const qr = require('../lib/qr');
 
 module.exports = function rotasAcesso(ctx) {
-  const { rota, enviar, lerCorpo, contas, seg, guarda, sessoes, ipDe, definirCookie, cookie, CFG, Erro400, codigoPrimeiroAcesso, log } = ctx;
+  const { rota, enviar, lerCorpo, contas, seg, guarda, sessoes, ipDe, definirCookie, cookie, CFG, Erro400, codigoPrimeiroAcesso, log, atualizacao } = ctx;
 
   const pendentes = new Map();   // primeiro acesso em andamento: token -> {usuario, senha, segredo, expira}
   const desafios = new Map();    // senha certa, falta o autenticador: token -> {usuario, ip, expira, tentativas}
@@ -148,6 +148,7 @@ module.exports = function rotasAcesso(ctx) {
   rota('POST', '/api/acesso/sair', async (req, res) => {
     const s = sessoes.obter(cookie(req, 'dmkacs'));
     if (s && s.admin) guarda.registrar('saida', { usuario: s.admin, ip: ipDe(req) });
+    if (s && s.admin) atualizacao.esquecerSessao();
     sessoes.encerrar(cookie(req, 'dmkacs'));
     enviar(res, 200, { ok: true }, { 'Set-Cookie': definirCookie(req, 'dmkacs', '', { maxAge: 0 }) });
   });

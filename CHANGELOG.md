@@ -4,6 +4,31 @@ A versão em uso fica em `VERSION`. O atualizador da VPS (`vps/atualizar.sh`) co
 testa a nova (`testes/teste-*.js`) antes de trocar e recusa versão mais antiga sem `--voltar`.
 Procedimento de cada atualização com mudança de comportamento: `docs/ATUALIZACAO-<versão>.md`.
 
+## 1.10.0 — ver a versão e atualizar pelo painel (15/12/2026)
+A Central mostra a versão em uso e atualiza o painel sem usar o terminal. Procedimento: `docs/ATUALIZACAO-1.10.0.md`.
+
+**Central**
+- Versão em uso no topo. Quando sai uma nova, o botão vira **Atualização disponível** e mostra o que muda.
+- **Atualizar agora**: confirmação, código do app autenticador, andamento na tela e resultado. O painel reinicia e a
+  tela reconecta sozinha, sem novo login para quem pediu.
+- Se a versão nova não passar nos testes, nada é trocado; se não subir, o painel volta sozinho para a anterior.
+- Sem acesso ao GitHub, a tela avisa e o restante do painel continua funcionando.
+
+**Segurança**
+- O painel continua sem root: ele só deixa um pedido, e uma unidade separada da VPS instala sempre a versão oficial.
+  Escolher versão, ramo ou comando pela web não existe; voltar de versão continua só pelo terminal.
+- Só o administrador com login próprio atualiza (quem entra pelo DMK Prisma vê a versão). O registro de acessos
+  guarda quem pediu.
+
+**Atualizador**
+- Uma atualização por vez, no terminal ou no painel.
+- Se a troca parar no meio, a versão anterior é devolvida sozinha.
+- Os serviços da VPS passam a ser escritos pela versão nova já na primeira atualização.
+
+**Verificado**: todos os `testes/teste-*.js`; `testes/teste-vps.sh` completo no Ubuntu 24.04 (WSL); ciclo inteiro com
+systemd real em modo usuário, partindo dos scripts da 1.9.0 (atualizar, não subir e voltar, remover); telas no
+laboratório em PC e celular, claro e escuro. **Pendente**: rodar numa VPS com as unidades como root.
+
 ## 1.9.0 — telas mais organizadas no PC e no celular (15/12/2026)
 Melhorias no que já existia, sem módulo novo. Procedimento: `docs/ATUALIZACAO-1.9.0.md`.
 

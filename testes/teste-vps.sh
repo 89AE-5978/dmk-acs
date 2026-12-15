@@ -26,7 +26,9 @@ EOF
 cat > "$T/bin/systemctl" <<EOF
 #!/usr/bin/env bash
 echo "systemctl \$*" >> "$LOG"
+exec 9>&-   # como o systemd de verdade: o painel não herda a trava do atualizador
 if [ "\$1" = restart ] && [[ " \$* " == *" dmk-acs-painel "* ]]; then
+  if [ -e "$T/restart-falha" ]; then rm -f "$T/restart-falha"; exit 1; fi
   /usr/bin/pkill -f "$RAIZ/app/servidor/servidor.js" 2>/dev/null; sleep 0.3
   ( set -a; . "$RAIZ/config/acs.env"; set +a; nohup node "$RAIZ/app/servidor/servidor.js" >> "$T/painel.log" 2>&1 & )
 fi
@@ -76,6 +78,14 @@ echo "ok  instalação simulada 1.0.0 no ar"
 [[ "$(bash "$RAIZ/codigo-fonte/vps/atualizar.sh")" == *"Já está na versão 1.0.0"* ]] || falha "deveria dizer que já está atualizado"
 echo "ok  sem versão nova: nada a fazer"
 
+# 1a) Quem veio da 1.9.0 (atualizador antigo, sem as unidades): rodar de novo liga a atualização pelo painel
+[ -f "$RAIZ/atualizacao/pronto" ] || falha "não ligou a atualização pelo painel"
+grep -q "^PathExists=$RAIZ/dados/pedido-atualizacao$" "$DMK_ACS_SYSTEMD/dmk-acs-atualizar.path" || falha "unidade .path"
+grep -q "codigo-fonte/vps/executar-pedido.sh$" "$DMK_ACS_SYSTEMD/dmk-acs-atualizar.service" || falha "unidade .service"
+grep -q "^User=" "$DMK_ACS_SYSTEMD/dmk-acs-atualizar.service" && falha "o executor precisa ser root"
+grep -q "PartOf" "$DMK_ACS_SYSTEMD/dmk-acs-atualizar.service" && falha "o executor não pode parar junto com o painel"
+echo "ok  segunda rodada do atualizador liga as unidades da atualização pelo painel"
+
 # 1b) Dados de acesso: painel, primeiro acesso e conexão com o DMK Prisma
 bash "$RAIZ/codigo-fonte/dmk-acs.sh" dados > "$T/saida.txt" 2>&1 || { cat "$T/saida.txt"; falha "dados"; }
 grep -q "painel.dmk.teste/admin/" "$T/saida.txt" && grep -q "PRIMEIRO ACESSO .* código [A-Z2-9]\{4\}-" "$T/saida.txt" \
@@ -112,22 +122,81 @@ git -C "$T/trabalho" show HEAD~1:servidor/lib/sessao.js > "$T/trabalho/servidor/
 sed -i "1a if (require.main === module) process.exit(3);   // só quebra rodando como serviço" "$T/trabalho/servidor/servidor.js"
 publicar 1.0.3
 if bash "$RAIZ/codigo-fonte/vps/atualizar.sh" > "$T/saida.txt" 2>&1; then falha "não percebeu que a 1.0.3 não subiu"; fi
+grep -q "^NoNewPrivileges=true" "$DMK_ACS_SYSTEMD/dmk-acs-painel.service" && grep -q "^User=dmkacs" "$DMK_ACS_SYSTEMD/dmk-acs-painel.service" || falha "o painel ganhou privilégio"
 grep -q "Voltou para a 1.0.1" "$T/saida.txt" || { cat "$T/saida.txt"; falha "rollback"; }
 [[ "$(saude_painel)" == *'"versao":"1.0.1"'* ]] || falha "rollback não deixou a 1.0.1 no ar"
 [ "$(cat "$RAIZ/app/VERSION")" = 1.0.1 ] || falha "app não voltou"
 echo "ok  1.0.3 não subiu: voltou sozinha para a 1.0.1"
 
-# 4b) Versão MAIS ANTIGA no GitHub (ex.: --forcar antes do merge): recusada mesmo com --forcar; --voltar aceita
+# 4a) Pedido feito no painel: o executor (no lugar do systemd, chamado à mão)
+PEDIDO="$RAIZ/dados/pedido-atualizacao"; ESTADO="$RAIZ/atualizacao/estado.json"
+executar() { bash "$RAIZ/codigo-fonte/vps/executar-pedido.sh" > "$T/saida.txt" 2>&1; }
+estado_tem() { grep -q "\"$1\":\"$2\"" "$ESTADO" || { cat "$ESTADO" "$T/saida.txt"; falha "estado: esperava $1=$2"; }; }
+no_ar() { [[ "$(saude_painel)" == *"\"versao\":\"$1\""* ]] && [ "$(cat "$RAIZ/app/VERSION")" = "$1" ] || { cat "$T/saida.txt"; falha "deveria estar na $1"; }; }
+rm -f "$ESTADO"
+executar || falha "sem pedido deveria sair sem erro"
+[ ! -e "$ESTADO" ] || falha "sem pedido não mexe no estado"
+# a) não sobe: volta sozinha e a tela fica sabendo
+echo x > "$PEDIDO"; if executar; then falha "1.0.3 não sobe"; fi
+[ ! -e "$PEDIDO" ] || falha "pedido não foi consumido"
+estado_tem situacao voltou; estado_tem de 1.0.1; no_ar 1.0.1
+echo "ok  pelo painel: versão que não sobe volta para a anterior"
+# b) pedidos que não valem: link, pasta, fifo, antigo e grande (nada muda e o alvo do link fica inteiro)
+echo "segredo do root" > "$T/alvo.txt"
+for tipo in link linkquebrado pasta fifo antigo grande; do
+  rm -f "$ESTADO"
+  case $tipo in
+    link) ln -s "$T/alvo.txt" "$PEDIDO" ;; linkquebrado) ln -s "$T/nao-existe" "$PEDIDO" ;;
+    pasta) mkdir -p "$PEDIDO/a"; ln -s "$T/alvo.txt" "$PEDIDO/a/l" ;; fifo) mkfifo "$PEDIDO" ;;
+    antigo) touch -d '2 hours ago' "$PEDIDO" ;; grande) head -c 100000 /dev/zero > "$PEDIDO" ;;
+  esac
+  timeout 60 bash "$RAIZ/codigo-fonte/vps/executar-pedido.sh" > "$T/saida.txt" 2>&1 || falha "pedido $tipo"
+  [ ! -e "$PEDIDO" ] && [ ! -L "$PEDIDO" ] || falha "pedido $tipo ficou (o systemd repetiria sem parar)"
+  estado_tem situacao falhou; grep -q "baixando" "$ESTADO" && falha "pedido $tipo começou a atualizar"
+  [ "$(cat "$T/alvo.txt")" = "segredo do root" ] && [ ! -e "$T/nao-existe" ] || falha "pedido $tipo seguiu o link"
+done
+no_ar 1.0.1
+echo "ok  pedido inválido (link, pasta, fifo, antigo, grande) é descartado sem atualizar"
+# c) outra atualização em andamento (terminal): não roda junto
+exec 8>> "$RAIZ/.atualizar.trava"; flock -n 8 || falha "trava presa por processo antigo"
+echo x > "$PEDIDO"; if executar; then falha "rodou duas ao mesmo tempo"; fi
+estado_tem situacao falhou; grep -q "Já há uma atualização em andamento" "$ESTADO" || falha "motivo da trava"
+exec 8>&-
+echo "ok  duas atualizações ao mesmo tempo: a segunda é recusada"
+# d) versão quebrada: nada muda; conteúdo do pedido é ignorado
 git -C "$T/trabalho" show HEAD~1:servidor/servidor.js > "$T/trabalho/servidor/servidor.js"   # servidor bom de novo
+echo "throw new Error('quebrado')" >> "$T/trabalho/servidor/lib/qr.js"; publicar 1.0.4
+echo x > "$PEDIDO"; if executar; then falha "aceitou a 1.0.4 quebrada"; fi
+estado_tem situacao falhou; grep -q "não passou no teste" "$ESTADO" || falha "motivo"; no_ar 1.0.1
+# e) troca que para no meio (comando do sistema falhou): volta sozinha
+git -C "$T/trabalho" show HEAD~1:servidor/lib/qr.js > "$T/trabalho/servidor/lib/qr.js"; publicar 1.0.5
+touch "$T/restart-falha"; echo x > "$PEDIDO"; if executar; then falha "não percebeu a troca parada no meio"; fi
+estado_tem situacao voltou; no_ar 1.0.1; [ ! -e "$RAIZ/app.anterior" ] || falha "app.anterior ficou"
+echo "ok  pelo painel: versão quebrada recusada; troca parada no meio volta"
+# f) agora sim, e o que está escrito no pedido não muda nada
+printf '%s\n' '--versao=v0.0.1 --voltar' '{"versao":"0.0.1"}' '$(touch '"$T"'/invadiu)' > "$PEDIDO"
+executar || { cat "$T/saida.txt"; falha "atualização pelo painel"; }
+estado_tem situacao concluida; estado_tem de 1.0.1; estado_tem para 1.0.5; no_ar 1.0.5; [ ! -e "$T/invadiu" ] || falha "executou o conteúdo do pedido"
+[ -f "$RAIZ/atualizacao/pronto" ] || falha "a atualização pelo painel se desligou"
+echo x > "$PEDIDO"; executar || falha "sem novidade"; estado_tem situacao sem-novidade
+echo "ok  pelo painel: 1.0.1 -> 1.0.5, sempre a versão oficial, seja qual for o conteúdo do pedido"
+
+# 4b) Versão MAIS ANTIGA no GitHub (ex.: --forcar antes do merge): recusada mesmo com --forcar; --voltar aceita
+git -C "$T/trabalho" rm -q --cached vps/executar-pedido.sh; mv "$T/trabalho/vps/executar-pedido.sh" "$T/guardado.sh"   # versão de antes da atualização pelo painel
 publicar 0.9.0
 if bash "$RAIZ/codigo-fonte/vps/atualizar.sh" --forcar > "$T/saida.txt" 2>&1; then falha "voltou para versão mais antiga sem --voltar"; fi
-grep -q "MAIS ANTIGA que a em uso (1.0.1). Nada foi alterado" "$T/saida.txt" || { cat "$T/saida.txt"; falha "mensagem da trava"; }
-[[ "$(saude_painel)" == *'"versao":"1.0.1"'* ]] && [ "$(cat "$RAIZ/app/VERSION")" = 1.0.1 ] || falha "a trava mexeu no painel"
+grep -q "MAIS ANTIGA que a em uso (1.0.5). Nada foi alterado" "$T/saida.txt" || { cat "$T/saida.txt"; falha "mensagem da trava"; }
+[[ "$(saude_painel)" == *'"versao":"1.0.5"'* ]] && [ "$(cat "$RAIZ/app/VERSION")" = 1.0.5 ] || falha "a trava mexeu no painel"
 echo "ok  versão mais antiga recusada, mesmo com --forcar (nada alterado)"
 bash "$RAIZ/codigo-fonte/vps/atualizar.sh" --voltar > "$T/saida.txt" 2>&1 || { cat "$T/saida.txt"; falha "--voltar"; }
 for _ in $(seq 1 20); do [[ "$(saude_painel)" == *0.9.0* ]] && break; sleep 0.5; done
 [[ "$(saude_painel)" == *'"versao":"0.9.0"'* ]] || falha "--voltar não deixou a 0.9.0 no ar"
-echo "ok  --voltar volta de propósito para a versão mais antiga"
+[ ! -e "$DMK_ACS_SYSTEMD/dmk-acs-atualizar.path" ] && [ ! -e "$DMK_ACS_SYSTEMD/dmk-acs-atualizar.service" ] && [ ! -e "$RAIZ/atualizacao" ] || falha "unidades sobraram numa versão que não as conhece"
+echo "ok  --voltar volta de propósito para a versão mais antiga (e tira as unidades que ela não tem)"
+mv "$T/guardado.sh" "$T/trabalho/vps/executar-pedido.sh"; git -C "$T/trabalho" add vps; publicar 1.1.0
+bash "$RAIZ/codigo-fonte/vps/atualizar.sh" > "$T/saida.txt" 2>&1 || { cat "$T/saida.txt"; falha "1.1.0"; }
+no_ar 1.1.0; [ -f "$DMK_ACS_SYSTEMD/dmk-acs-atualizar.path" ] && [ -f "$RAIZ/atualizacao/pronto" ] || falha "unidade nova deveria nascer na própria atualização"
+echo "ok  serviços escritos pela versão nova já na primeira atualização"
 
 # 5) Remoção completa com backup, sem tocar em mais nada
 bash "$RAIZ/codigo-fonte/dmk-acs.sh" remover --confirmar --salvar="$T/backup-final.tar.gz" > "$T/saida.txt" 2>&1 || { cat "$T/saida.txt"; falha "remover"; }

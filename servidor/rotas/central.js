@@ -13,7 +13,7 @@ const { avulsoPublico } = require('../lib/contas');
 module.exports = function rotasCentral(ctx) {
   const {
     rota, enviar, lerCorpo, exigirSessao, banco, contas, guarda, seg, sessoes, nbi, ipDe, log, CFG, VERSAO, estadoAcs, Erro400,
-    roteadoresDaChave, marcarPrincipais, roteadorDaChave, validarWifi, trocarWifi, reiniciar, lerAgora, enderecoAvulso, chaveAvulso, chaveProvedor, lerSegredo, paraTela, PROJECAO, lerClientes, lerVinculos, gravarVinculos, validarCanal, trocarCanal, lerAparelhos, canalAtual, redesWifi,
+    roteadoresDaChave, marcarPrincipais, roteadorDaChave, validarWifi, trocarWifi, reiniciar, lerAgora, enderecoAvulso, chaveAvulso, chaveProvedor, lerSegredo, paraTela, PROJECAO, lerClientes, lerVinculos, gravarVinculos, validarCanal, trocarCanal, lerAparelhos, canalAtual, redesWifi, atualizacao, cookie,
   } = ctx;
 
   const central = (req) => exigirSessao(req, 'central');
@@ -243,6 +243,7 @@ module.exports = function rotasCentral(ctx) {
     if (p) throw new Erro400(p, 'nova');
     if (d.nova !== d.confirmar) throw new Erro400('A confirmação não bate com a senha nova.', 'confirmar');
     contas.alterarAdmin(conta.usuario, (a) => { a.senhaHash = seg.hashSenha(d.nova); });
+    atualizacao.esquecerSessao();
     sessoes.encerrarOnde((x) => x.admin === conta.usuario);   // derruba todas as sessões (inclusive esta)
     guarda.registrar('senha-alterada', { usuario: conta.usuario, ip: ipDe(req) });
     enviar(res, 200, { ok: true });
@@ -255,6 +256,45 @@ module.exports = function rotasCentral(ctx) {
     contas.alterarAdmin(conta.usuario, (a) => { a.recuperacao = hashes; });
     guarda.registrar('recuperacao-renovada', { usuario: conta.usuario, ip: ipDe(req) });
     enviar(res, 200, { codigos });
+  });
+
+  // ---------------------------------------------------------------- versão e atualização do painel
+  const telaAtualizacao = (s, disponivel) => ({ emUso: VERSAO, admin: !!s.admin, disponivel, estado: atualizacao.estado() });
+  rota('GET', '/api/central/atualizacao', async (req, res, m, url) => {
+    const s = central(req);
+    enviar(res, 200, telaAtualizacao(s, await atualizacao.disponivel(url.searchParams.get('verificar') === '1')));
+  });
+  // Andamento: só arquivos locais (a tela pergunta a cada 2 s), sem depender do GitHub
+  rota('GET', '/api/central/atualizacao/andamento', async (req, res) => {
+    central(req);
+    enviar(res, 200, { emUso: VERSAO, estado: atualizacao.estado() });
+  });
+  // Só { codigo } do autenticador. Versão, ramo ou comando vindos da web não existem: o executor da VPS
+  // instala sempre a versão oficial.
+  rota('POST', '/api/central/atualizacao', async (req, res) => {
+    const s = central(req);
+    const recusar = (status, erro) => { throw Object.assign(new Error(erro), { status }); };
+    if (!s.admin) recusar(403, 'Para atualizar, entre pelo painel com usuário, senha e autenticador.');
+    const d = await lerCorpo(req);
+    const livre = () => {
+      const e = atualizacao.estado();
+      if (!e.pronto) recusar(409, 'A atualização pelo painel ainda não está ligada nesta VPS. Atualize uma vez pelo terminal.');
+      if (e.situacao === 'pedido' || e.situacao === 'andamento') recusar(409, 'Já há uma atualização em andamento.');
+    };
+    livre();
+    const x = await atualizacao.disponivel(true);
+    if (!x.ok) recusar(502, x.erro);
+    if (!x.nova) recusar(409, `O painel já está na versão mais nova (${VERSAO}).`);
+    const conta = exigirConfirmacao(req, s, d.codigo);
+    livre();   // de novo: outro pedido pode ter chegado enquanto o GitHub respondia
+    atualizacao.guardarSessao(sessoes.exportar(cookie(req, 'dmkacs')));
+    try { atualizacao.pedir(); } catch (e) {
+      if (e.code === 'EEXIST') recusar(409, 'Já há uma atualização em andamento.');
+      throw e;
+    }
+    guarda.registrar('atualizacao-pedida', { por: conta.usuario, ip: ipDe(req), de: VERSAO, para: x.versao });
+    log(`Central (${conta.usuario}): atualização pedida (${VERSAO} -> ${x.versao})`);
+    enviar(res, 202, { emUso: VERSAO, para: x.versao, estado: atualizacao.estado() });
   });
 
   // ---------------------------------------------------------------- conexão com o DMK Prisma
