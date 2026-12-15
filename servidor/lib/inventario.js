@@ -477,7 +477,7 @@ function montarInventario(doc, opcoes = {}) {
   return inv;
 }
 
-/** Caminhos que o "Atualizar inventário" pede ao roteador (só os que ele já informou, sem credenciais). */
+/** Caminhos que o "Atualizar dados" pede ao roteador (só os que ele já informou, sem credenciais). */
 function caminhosParaAtualizar(doc, maximo = 400) {
   const r = [];
   const andar = (o, pref) => {

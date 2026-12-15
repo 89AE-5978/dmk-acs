@@ -9,7 +9,7 @@
  *   específicos de fabricante, ex.: X_..._VLAN, X_..._ServiceList). Nome com cara de credencial
  *   (senha, chave, token...) nunca tem o valor lido.
  * - Eficiente: caminhos a cada 6 h; valores estáveis a cada 6 h; estado/IP/contadores a cada 30 min.
- *   Quem quer o dado na hora usa "Atualizar inventário" no painel (leitura pedida, na fila se o
+ *   Quem quer o dado na hora usa "Atualizar dados" no painel (leitura pedida, na fila se o
  *   roteador não atender).
  * - Três provisions em canais separados: uma falha numa não segura as outras.
  *

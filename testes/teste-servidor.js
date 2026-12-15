@@ -158,7 +158,8 @@ const nbiFalsa = http.createServer((req, res) => {
   assert.equal(fraseDaFalha({ code: 'cwmp.9003', message: 'Invalid arguments' }), 'O roteador recusou o comando: o roteador não aceitou o pedido do ACS (Invalid arguments) (código 9003).');
   assert.match(fraseDaFalha({ code: 'cwmp.9003', message: 'Invalid arguments', detail: { setParameterValuesFault: [{ parameterName: 'X.KeyPassphrase', faultCode: '9007', faultString: 'Invalid parameter value' }] } }), /^O roteador recusou o comando: senha do Wi-Fi: valor recusado pelo roteador \(código 9003\)\. Tente uma senha mais forte/);
   assert.match(fraseDaFalha({ code: 'too_many_commits', message: 'Too many commit iterations' }), /^O ACS não conseguiu concluir o comando: .*repetiu demais/);
-  assert.match(fraseDaFalha({ code: 'script.Error', message: 'Script execution timed out after 50ms' }), /^O ACS não conseguiu concluir o comando: Script execution timed out/);
+  assert.match(fraseDaFalha({ code: 'script.Error', message: 'Script execution timed out after 50ms' }), /^O ACS não conseguiu concluir o comando: o servidor demorou para processar\. Tente de novo/);
+  assert.doesNotMatch(fraseDaFalha({ code: 'script.ReferenceError', message: 'x is not defined' }), /not defined/, 'texto técnico não vai para a tela');
 
   // 3) scripts gravados no "GenieACS"
   await instalarScriptsNoAcs();

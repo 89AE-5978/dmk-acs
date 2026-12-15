@@ -26,9 +26,9 @@
     aoAbrir: (r) => abrirFicha(r),
     colunas: [
       { id: 'cliente', titulo: 'Cliente', largura: '23%', valor: (r) => r.cliente || r.pppoe, celula: (r) => `<div class="celula-dupla"><strong>${esc(r.cliente || 'Sem cliente vinculado')}</strong><small class="mono">${esc(r.pppoe || (r.vinculo ? 'vinculado por ' + POR[r.vinculo.por] : 'sem login PPPoE'))}</small></div>` },
-      { id: 'ssid', titulo: 'Wi-Fi', largura: '17%', valor: (r) => r.ssid, celula: (r) => esc(r.ssid || '—') },
+      { id: 'ssid', titulo: 'Wi-Fi', largura: '17%', valor: (r) => r.ssid, celula: (r) => DMK.celulaWifi(r) },
       { id: 'modelo', titulo: 'Roteador', largura: '17%', valor: (r) => `${r.fabricante} ${r.modelo}`, celula: (r) => `<div class="celula-dupla"><span>${esc(r.modelo || '—')}</span><small>${esc(r.fabricante)}</small></div>` },
-      { id: 'serial', titulo: 'Serial', largura: '11%', valor: (r) => r.serial, celula: (r) => `<span class="mono">${esc(r.serial)}</span>` },
+      { id: 'serial', titulo: 'Serial', celular: false, largura: '11%', valor: (r) => r.serial, celula: (r) => `<span class="mono">${esc(r.serial)}</span>` },
       { id: 'ip', titulo: 'IP', largura: '11%', valor: (r) => r.ip, celula: (r) => `<span class="mono">${esc(r.ip || '—')}</span>` },
       { id: 'contato', titulo: 'Último contato', largura: '10%', valor: (r) => r.ultimoContato, celula: (r) => `<span class="fraco" title="${esc(dataHora(r.ultimoContato))}">${esc(haQuanto(r.ultimoContato))}</span>` },
       { id: 'situacao', titulo: 'Situação', largura: '11%', opcoes: ['Online', 'Offline'], valor: (r) => (r.online ? 'Online' : 'Offline'), celula: (r) => `<span class="selo ${r.online ? 'ok' : 'desl'}">${r.online ? 'Online' : 'Offline'}</span>` },
@@ -75,49 +75,38 @@
 
   // ------------------------------------------------------------ ficha do roteador
   function abrirFicha(r) {
-    // Inventário (somente leitura): Resumo, Internet/WAN, Equipamento, LAN e Diagnóstico
-    const inv = DMK.inventario.criar({ url: `../api/provedor/roteadores/${encodeURIComponent(r.id)}/inventario`, rodape: () => j.rodape, botoes: () => [botaoReiniciar()], tratarErro });
+    const urlRot = `../api/provedor/roteadores/${encodeURIComponent(r.id)}`;
+    // Inventário (somente leitura): Internet, Equipamento (com o cliente e o vínculo) e Rede local
+    const inv = DMK.inventario.criar({
+      url: `${urlRot}/inventario`, rodape: () => j.rodape, botoes: () => [botaoReiniciar()], tratarErro,
+      topoEquipamento: () => [
+        ['usuario', 'Cliente', r.cliente], ['etiqueta', 'Login PPPoE', r.pppoe, true], ['link', 'Vínculo com o cliente', r.vinculo ? 'Por ' + POR[r.vinculo.por] : 'Sem vínculo'],
+        ['ip', 'IP de internet do roteador', r.ip, true], ['etiqueta', 'MAC da WAN', r.mac, true], ['relogio', 'Último contato', dataHora(r.ultimoContato)],
+      ],
+      // Com o roteador atendendo, lê também o que a lista mostra (login PPPoE, Wi-Fi, IP, MAC e canais)
+      aoAtualizar: async (situacao) => {
+        if (situacao !== 'aplicado') return;
+        const res = await api('POST', `${urlRot}/atualizar`);
+        if (res.roteador) Object.assign(r, res.roteador);
+        carregar();
+      },
+    });
     const j = abrirJanela({
       tamanho: 'ficha',
       icone: 'roteador', titulo: r.cliente || r.pppoe || r.serial,
       sub: `${r.modelo} · ${r.online ? 'online' : 'offline'} · último contato ${haQuanto(r.ultimoContato)}`,
       abas: [
         { id: 'wifi', rotulo: 'Wi-Fi', icone: 'wifi', desenhar: desenharWifi },
-        { id: 'canal', rotulo: 'Canal', icone: 'canal', desenhar: (corpo) => DMK.desenharCanal(corpo, j.rodape, r, `../api/provedor/roteadores/${encodeURIComponent(r.id)}/canal`, carregar) },
-        { id: 'aparelhos', rotulo: 'Aparelhos', icone: 'aparelho', desenhar: (corpo) => DMK.desenharAparelhos(corpo, j.rodape, `../api/provedor/roteadores/${encodeURIComponent(r.id)}/aparelhos`) },
+        { id: 'canal', rotulo: 'Canal', icone: 'canal', desenhar: (corpo) => DMK.desenharCanal(corpo, j.rodape, r, `${urlRot}/canal`, carregar) },
+        { id: 'aparelhos', rotulo: 'Aparelhos', icone: 'aparelho', desenhar: (corpo) => DMK.desenharAparelhos(corpo, j.rodape, `${urlRot}/aparelhos`) },
         ...inv.abas,
-        { id: 'roteador', rotulo: 'Roteador', icone: 'chip', desenhar: desenharRoteador },
       ],
       rodape: ' ',
     });
 
     // Redes Wi-Fi uma a uma (editor compartilhado com a Central: editor-redes.js)
     function desenharWifi(corpo) {
-      DMK.EditorRedes.desenhar(corpo, { j, r, url: `../api/provedor/roteadores/${encodeURIComponent(r.id)}/redes`, aba: 'wifi', botoesRodape: () => [botaoReiniciar()], abrirPadrao, aoEnviar: carregar, tratarErro });
-    }
-
-    function desenharRoteador(corpo) {
-      const dado = (i, rot, v, mono = false) => `<div class="dado">${ic(i)}<div><small>${rot}</small><strong class="${mono ? 'mono' : ''}">${esc(v || '—')}</strong></div></div>`;
-      corpo.innerHTML = `<div class="dados">
-        ${dado('usuario', 'Cliente', r.cliente)}${dado('etiqueta', 'Login PPPoE', r.pppoe, true)}
-        ${dado('chip', 'Fabricante', r.fabricante)}${dado('roteador', 'Modelo', r.modelo)}
-        ${dado('etiqueta', 'Serial', r.serial, true)}${dado('chip', 'Versão do firmware', r.versao)}
-        ${dado('ip', 'IP de internet do roteador', r.ip, true)}${dado('etiqueta', 'MAC da WAN', r.mac, true)}
-        ${dado('link', 'Vínculo com o cliente', r.vinculo ? 'Por ' + POR[r.vinculo.por] : 'Sem vínculo')}${dado('relogio', 'Último contato', dataHora(r.ultimoContato))}
-        </div>`;
-      j.rodape.innerHTML = '';
-      const atualizar = el(`<button type="button" class="btn">${ic('atualizar')}<span>Ler dados agora</span></button>`);
-      atualizar.addEventListener('click', async () => {
-        botaoCarregando(atualizar, true);
-        try {
-          const res = await api('POST', `../api/provedor/roteadores/${encodeURIComponent(r.id)}/atualizar`);
-          if (res.roteador) Object.assign(r, res.roteador);
-          avisar(...(res.situacao === 'aplicado' ? ['Dados lidos do roteador', 'Ficha atualizada.'] : RESULTADO['na-fila']));
-          desenharRoteador(corpo);
-          carregar();
-        } catch (e) { botaoCarregando(atualizar, false); tratarErro(e); }
-      });
-      j.rodape.append(botaoReiniciar(), atualizar);
+      DMK.EditorRedes.desenhar(corpo, { j, r, url: `${urlRot}/redes`, aba: 'wifi', botoesRodape: () => [botaoReiniciar()], abrirPadrao, aoEnviar: carregar, tratarErro });
     }
 
     function botaoReiniciar() {
@@ -126,7 +115,7 @@
         if (!(await confirmar({ titulo: 'Reiniciar o roteador?', texto: `A internet de ${r.cliente || 'este cliente'} cai por cerca de 1 a 2 minutos enquanto o roteador reinicia.`, botao: 'Reiniciar agora', perigo: true, icone: 'reiniciar' }))) return;
         botaoCarregando(b, true);
         try {
-          const { situacao } = await api('POST', `../api/provedor/roteadores/${encodeURIComponent(r.id)}/reiniciar`);
+          const { situacao } = await api('POST', `${urlRot}/reiniciar`);
           avisar(...(situacao === 'aplicado' ? ['Reinício enviado', 'O roteador está reiniciando.'] : RESULTADO['na-fila']));
           j.fechar();
         } catch (e) { botaoCarregando(b, false); tratarErro(e); }

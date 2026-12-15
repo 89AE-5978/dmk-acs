@@ -13,7 +13,7 @@ const { avulsoPublico } = require('../lib/contas');
 module.exports = function rotasCentral(ctx) {
   const {
     rota, enviar, lerCorpo, exigirSessao, banco, contas, guarda, seg, sessoes, nbi, ipDe, log, CFG, VERSAO, estadoAcs, Erro400,
-    roteadoresDaChave, roteadorDaChave, validarWifi, trocarWifi, reiniciar, lerAgora, enderecoAvulso, chaveAvulso, chaveProvedor, lerSegredo, paraTela, PROJECAO, lerClientes, lerVinculos, gravarVinculos, validarCanal, trocarCanal, lerAparelhos, canalAtual, redesWifi,
+    roteadoresDaChave, marcarPrincipais, roteadorDaChave, validarWifi, trocarWifi, reiniciar, lerAgora, enderecoAvulso, chaveAvulso, chaveProvedor, lerSegredo, paraTela, PROJECAO, lerClientes, lerVinculos, gravarVinculos, validarCanal, trocarCanal, lerAparelhos, canalAtual, redesWifi,
   } = ctx;
 
   const central = (req) => exigirSessao(req, 'central');
@@ -46,6 +46,10 @@ module.exports = function rotasCentral(ctx) {
       conta.total++; if (r.online) conta.online++;
       if ('roteador' in conta && !conta.roteador) conta.roteador = r;   // cliente avulso: o 1º roteador dele
     }
+    // O nome do Wi-Fi da lista é o mesmo da ficha e do app: o da rede principal, quando há marcação
+    const pares = [];
+    for (const c of avulsos) { const x = porChave.get(chaveAvulso(c.codigo)); if (x && x.roteador) pares.push({ r: x.roteador, dono: `avulso:${c.codigo}` }); }
+    await marcarPrincipais(pares);
     const zero = { total: 0, online: 0, roteador: null };
     enviar(res, 200, {
       usuario: s.nome, admin: !!s.admin, versao: VERSAO, acs: estadoAcs,

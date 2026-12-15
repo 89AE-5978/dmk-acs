@@ -64,6 +64,19 @@ const ILU_BLOQUEIO = ILU_VAZIO.replace(/<circle class="selo"[^>]*\/>\s*<path cla
   '<path class="cadeado-arco" d="M93 27v-4a5 5 0 0 1 10 0v4"/><rect class="cadeado" x="89" y="27" width="18" height="14" rx="3"/>');
 const vazioHtml = (titulo, texto, tipo = 'ok') => `<div class="vazio"><div>${tipo === 'bloqueio' ? ILU_BLOQUEIO : ILU_VAZIO}<h3>${esc(titulo)}</h3><p>${esc(texto)}</p></div></div>`;
 
+// Não deu certo: o mesmo roteador com o sinal de alerta
+const ILU_ERRO = ILU_VAZIO.replace(/<circle class="selo"[^>]*\/>\s*<path class="visto"[^>]*\/>/,
+  '<circle class="selo erro" cx="98" cy="30" r="13"/><path class="exclama" d="M98 23.5v7.5M98 35.6h.01"/>');
+/** Leitura que falhou: explica na própria área (nunca em branco) e oferece "Tentar de novo". */
+function falhaNaTela(corpo, e, tentar, titulo = 'Não deu para ler agora') {
+  corpo.innerHTML = `<div class="vazio"><div>${ILU_ERRO}<h3>${esc(titulo)}</h3><p>${esc(e.message)}</p></div></div>`;
+  const b = el(`<button type="button" class="btn">${ic('atualizar')}<span>Tentar de novo</span></button>`);
+  b.addEventListener('click', tentar);
+  corpo.querySelector('p').after(b);
+}
+// Sessão encerrada ou módulo desativado: quem trata é a página (tela de entrada ou bloqueio)
+const fimDeSessao = (e) => e.status === 401 || !!e.desativado;
+
 /** Troca os marcadores data-icone da página pelos ícones (chip mantém o fundo, o resto vira o ícone). */
 function iconesDaPagina() {
   document.querySelectorAll('[data-icone]').forEach((s) => {
@@ -351,7 +364,7 @@ function criarLista({ cartao, busca, botaoFiltros, colunas, aoAbrir, vazio, chav
       rolagem.innerHTML = filtrando ? vazioHtml('Nada encontrado', 'Nenhum registro bate com a pesquisa ou os filtros. Limpe para ver tudo.') : vazioHtml(vazio.titulo, vazio.texto);
     } else {
       const ths = colunas.map((c) => `<th class="${c.num ? 'num' : ''}" data-col="${c.id}" ${c.largura ? `data-largura="${c.largura}"` : ''} title="Ordenar por ${esc(c.titulo)}">${esc(c.titulo)}<span class="seta">${est.ordem.col === c.id ? (est.ordem.dir > 0 ? '▲' : '▼') : ''}</span></th>`).join('');
-      const trs = pagina.map((l) => `<tr class="linha" tabindex="0" data-chave="${esc(chave(l))}">${colunas.map((c) => `<td class="${c.num ? 'num' : ''}">${c.celula ? c.celula(l) : esc(c.valor(l))}</td>`).join('')}</tr>`).join('');
+      const trs = pagina.map((l) => `<tr class="linha" tabindex="0" data-chave="${esc(chave(l))}">${colunas.map((c) => `<td class="${c.num ? 'num' : ''}${c.celular === false ? ' so-pc' : ''}${c.inteiro ? ' inteiro' : ''}" data-c="${c.id}" data-rotulo="${esc(c.titulo)}">${c.celula ? c.celula(l) : esc(c.valor(l))}</td>`).join('')}</tr>`).join('');
       rolagem.innerHTML = `<table><colgroup>${colunas.map((c) => `<col data-largura="${c.largura || ''}">`).join('')}</colgroup><thead><tr>${ths}</tr></thead><tbody>${trs}</tbody></table>`;
       // Largura das colunas pelo CSSOM (a política de segurança não deixa usar style="" no HTML)
       rolagem.querySelectorAll('col').forEach((col) => { if (col.dataset.largura) col.style.width = col.dataset.largura; });
@@ -477,6 +490,13 @@ function mascaraTelefone(input) {
   });
 }
 
+/** Célula "Wi-Fi" das listas: o nome e, se for a rede principal e estiver desabilitada, o aviso. */
+function celulaWifi(r) {
+  if (!r || !r.ssid) return '<span class="fraco">—</span>';
+  const fora = r.ssid24 ? r.ligada24 === false : r.ligada5 === false;
+  return fora ? `<div class="celula-dupla"><span>${esc(r.ssid)}</span><small class="rede-fora">desabilitada</small></div>` : esc(r.ssid);
+}
+
 // ------------------------------------------------------------------ roteador: canal e aparelhos (provedor, DMK e app)
 const RES_ROTEADOR = {
   aplicado: ['Aplicado no roteador', 'O roteador recebeu agora.'],
@@ -537,7 +557,11 @@ async function desenharAparelhos(corpo, rodape, url) {
     corpo.innerHTML = carregandoHtml('Perguntando ao roteador quem está conectado…');
     botaoCarregando(atualizar, true);
     let x;
-    try { x = await api('POST', url); } catch (e) { corpo.innerHTML = ''; botaoCarregando(atualizar, false); return tratarErroPadrao(e); }
+    try { x = await api('POST', url); } catch (e) {
+      botaoCarregando(atualizar, false);
+      if (fimDeSessao(e)) return tratarErroPadrao(e);
+      return falhaNaTela(corpo, e, ler);
+    }
     botaoCarregando(atualizar, false);
     corpo.innerHTML = '';
     if (x.situacao !== 'aplicado') corpo.append(el(`<div class="aviso-caixa">${ic('relogio')}<span>O roteador não respondeu agora. ${x.lidoEm ? `Mostrando a última leitura (${esc(dataHora(x.lidoEm))}).` : 'A lista chega no próximo contato dele (até 5 minutos).'}</span></div>`));
@@ -566,4 +590,4 @@ async function desenharAparelhos(corpo, rodape, url) {
 let tratarErroPadrao = (e) => avisar('Não deu certo', e.message, 'erro');
 function definirTratarErro(fn) { tratarErroPadrao = fn; }
 
-window.DMK = { $, esc, el, ic, iconesDaPagina, abrirMenu, telefoneBonito, mascaraTelefone, Tema, Som, avisar, api, haQuanto, dataHora, seletor, abrirJanela, confirmar, comoFunciona, criarLista, campo, erroNoCampo, botaoCarregando, copiar, vazioHtml, desenharCanal, desenharAparelhos, definirTratarErro, RES_ROTEADOR, carregandoHtml, pronto };
+window.DMK = { $, esc, el, ic, iconesDaPagina, abrirMenu, telefoneBonito, mascaraTelefone, Tema, Som, avisar, api, haQuanto, dataHora, seletor, abrirJanela, confirmar, comoFunciona, criarLista, campo, erroNoCampo, botaoCarregando, copiar, vazioHtml, falhaNaTela, fimDeSessao, celulaWifi, desenharCanal, desenharAparelhos, definirTratarErro, RES_ROTEADOR, carregandoHtml, pronto };

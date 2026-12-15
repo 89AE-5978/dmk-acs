@@ -1,7 +1,7 @@
 /* DMK Wi-Fi - app do cliente avulso: entra com usuário e senha, troca nome/senha do Wi-Fi e reinicia. */
 'use strict';
 (() => {
-  const { $, esc, el, ic, Tema, avisar, api, haQuanto, dataHora, carregandoHtml, abrirJanela, confirmar, campo, erroNoCampo, botaoCarregando, vazioHtml } = window.DMK;
+  const { $, esc, el, ic, Tema, avisar, api, haQuanto, dataHora, carregandoHtml, abrirJanela, confirmar, campo, erroNoCampo, botaoCarregando, vazioHtml, falhaNaTela, fimDeSessao } = window.DMK;
   DMK.iconesDaPagina();
   Tema.iniciar($('[data-tema]'));
   const conteudo = $('[data-conteudo]');
@@ -23,10 +23,12 @@
   }
 
   DMK.definirTratarErro((e) => tratarErro(e));
+  // O cliente não precisa saber o que é ACS: fala do roteador e do que fazer
+  const paraCliente = (m) => (/^O ACS |^ACS |o ACS respondeu/.test(m) ? 'Não conseguimos falar com o seu roteador agora. Tente de novo em instantes.' : m);
   function tratarErro(e, form) {
     if (e.status === 401) return telaEntrar();
     if (e.desativado) { semAbas(); conteudo.innerHTML = vazioHtml('Acesso desativado', e.message, 'bloqueio'); menu.classList.add('oculto'); return; }
-    if (!(form && e.campo && erroNoCampo(form, e.campo, e.message))) avisar('Não deu certo', e.message, 'erro');
+    if (!(form && e.campo && erroNoCampo(form, e.campo, e.message))) avisar('Não deu certo', paraCliente(e.message), 'erro');
   }
 
   // ---------------------------------------------------------------- entrar
@@ -142,7 +144,10 @@
     aparelhos.set(r.id, st);
     desenharAparelhosDe(r);
     try { st.x = await api('POST', `../api/app/roteadores/${encodeURIComponent(r.id)}/aparelhos`); }
-    catch (e) { st.erro = e.message; }
+    catch (e) {
+      if (fimDeSessao(e)) { st.carregando = false; return tratarErro(e); }
+      st.erro = paraCliente(e.message);
+    }
     st.carregando = false;
     desenharAparelhosDe(r);
   }
@@ -167,7 +172,7 @@
     conta.classList.toggle('oculto', !n);
     corpo.innerHTML = '';
     if (st.carregando && !st.x) { corpo.innerHTML = carregandoHtml('Perguntando ao roteador quem está conectado…'); return; }
-    if (st.erro && !st.x) { corpo.append(el(vazioHtml('Não deu para ler agora', st.erro))); return; }
+    if (st.erro && !st.x) { falhaNaTela(corpo, { message: st.erro }, () => lerAparelhos(r, true)); return; }
     if (!st.x) { if (!r.online) corpo.append(el(vazioHtml('Roteador sem contato', 'A lista aparece quando o roteador voltar a falar com a DMK.'))); return; }
     const x = st.x;
     if (x.situacao !== 'aplicado') corpo.append(el(`<div class="aviso-caixa ap-aviso">${ic('relogio')}<span>O roteador não respondeu agora. ${x.lidoEm ? `Mostrando a última leitura (${esc(dataHora(x.lidoEm))}).` : 'A lista chega no próximo contato dele (até 5 minutos).'}</span></div>`));
@@ -242,9 +247,18 @@
       return l;
     };
     const c24 = textoCanal(r.canal24), c5 = textoCanal(r.canal5);
+    // Rede desligada no roteador: o nome aparece, mas os aparelhos não a encontram
+    const FORA = 'Não aparece para os aparelhos';
+    const redeDoApp = (faixa, nome, canal, ligada) => {
+      const l = linha(faixa, nome, ligada === false ? FORA : canal);
+      if (ligada === false) { l.classList.add('desligada'); l.append(el('<span class="selo desl">Desligada</span>')); }
+    };
     if (doisNomes) {
-      linha('2,4 GHz', r.ssid24, c24);
-      linha('5 GHz', r.ssid5, c5);
+      redeDoApp('2,4 GHz', r.ssid24, c24, r.ligada24);
+      redeDoApp('5 GHz', r.ssid5, c5, r.ligada5);
+    } else if (r.ligada24 === false || r.ligada5 === false) {
+      if (r.ssid24) redeDoApp('2,4 GHz', r.ssid24, c24, r.ligada24);
+      if (r.ssid5) redeDoApp('5 GHz', r.ssid5, c5, r.ligada5);
     } else {
       const ambas = (r.ssid24 && r.ssid5) || (!r.redesPrincipais && c24 && c5);
       linha(ambas ? '2,4 e 5 GHz · mesmo nome' : 'Nome da rede', r.ssid, [c24 && `2,4 GHz: ${c24}`, c5 && `5 GHz: ${c5}`].filter(Boolean).join(' · '));
@@ -362,6 +376,17 @@
       campo({ rotulo: 'Nome do Wi-Fi', nome: 'ssid', valor: r.ssid, max: 32, inteiro: true }),
       senhaComOlho({ rotulo: 'Senha nova do Wi-Fi', nome: 'senha', max: 63, inteiro: true, placeholder: 'mínimo 8 caracteres', ajuda: 'Deixe em branco para trocar só o nome.' }),
     );
+    // Rede desligada: oferece ligar junto. Já vem marcado quando não há nenhuma outra ligada.
+    const fora = [['2,4 GHz', r.ssid24, r.ligada24], ['5 GHz', r.ssid5, r.ligada5]].filter(([, , l]) => l === false);
+    const temLigada = r.ligada24 === true || r.ligada5 === true;
+    if (fora.length) {
+      const caixa = el(`<div class="aviso-caixa atencao inteiro">${ic('alerta')}<div><span></span><label class="marcar"><input type="checkbox"><span></span></label></div></div>`);
+      const [texto, rotulo] = caixa.querySelectorAll('span');
+      texto.textContent = `${fora.length > 1 ? 'Suas redes estão desligadas' : `A rede ${fora[0][0]} está desligada`}: sem ligar, seus aparelhos não vão encontrar ${fora.length > 1 ? 'o Wi-Fi' : 'essa rede'}.`;
+      rotulo.textContent = fora.length > 1 ? 'Ligar as redes também' : `Ligar a rede ${fora[0][0]} também`;
+      caixa.querySelector('input').checked = !temLigada;
+      f.append(caixa);
+    }
     f.addEventListener('submit', (e) => { e.preventDefault(); ok.click(); });
     j.corpo.firstChild.append(f);
     j.rodape.innerHTML = '';
@@ -371,7 +396,7 @@
       if (!d.ssid.trim()) return erroNoCampo(f, 'ssid', 'Digite o nome do Wi-Fi.');
       if (d.senha && d.senha.length < 8) return erroNoCampo(f, 'senha', 'A senha precisa ter pelo menos 8 caracteres.');
       botaoCarregando(ok, true);
-      try { const x = await api('POST', `../api/app/roteadores/${encodeURIComponent(r.id)}/wifi`, { ssid: d.ssid.trim(), senha: d.senha }); avisar(...RESULTADO[x.situacao]); j.fechar(); carregar(); } catch (e) { botaoCarregando(ok, false); tratarErro(e, f); }
+      try { const x = await api('POST', `../api/app/roteadores/${encodeURIComponent(r.id)}/wifi`, { ssid: d.ssid.trim(), senha: d.senha, habilitar: !!f.querySelector('.marcar input')?.checked }); avisar(...RESULTADO[x.situacao]); j.fechar(); carregar(); } catch (e) { botaoCarregando(ok, false); tratarErro(e, f); }
     });
     j.rodape.append(ok);
   }

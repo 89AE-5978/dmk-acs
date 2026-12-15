@@ -227,26 +227,33 @@ function paraTela(doc, clientes = {}, vinculos = {}) {
  * principal (2,4 GHz; sem ela, a de 5 GHz), lido do roteador, em vez da primeira rede com nome.
  */
 async function comPrincipais(lista, dono) {
-  if (!dono || !lista.length) return lista;
+  if (dono) await marcarPrincipais(lista.map((r) => ({ r, dono })));
+  return lista;
+}
+/** O mesmo para roteadores de donos diferentes (lista da Central), numa consulta só. */
+async function marcarPrincipais(pares) {
   const marc = new Map();
-  for (const r of lista) { const m = redesWifi.marcacao(dono, r.id, r.modelo); if (m) marc.set(r.id, m); }
-  if (!marc.size) return lista;
+  for (const { r, dono } of pares) { const m = redesWifi.marcacao(dono, r.id, r.modelo); if (m) marc.set(r.id, m); }
+  if (!marc.size) return;
   const campos = new Set();
-  for (const m of marc.values()) for (const c of [m.r24, m.r5]) if (c) campos.add(`${c}.SSID`);
+  for (const m of marc.values()) for (const c of [m.r24, m.r5]) if (c) { campos.add(`${c}.SSID`); campos.add(`${c}.Enable`); }
   try {
     const docs = await nbi.dispositivos({ _id: { $in: [...marc.keys()] } }, ['_id', ...campos]);
     const porId = new Map(docs.map((d) => [d._id, d]));
-    for (const r of lista) {
+    // true/false quando o roteador informou; null sem o dado (a tela só avisa com certeza)
+    const ligada = (d, c) => { const v = c && d ? valor(d, `${c}.Enable`) : ''; return v === '' ? null : /^(true|1)$/i.test(v); };
+    for (const { r } of pares) {
       const m = marc.get(r.id);
       if (!m) continue;
       const d = porId.get(r.id);
       r.redesPrincipais = m.origem;   // "roteador" ou "modelo"
       r.ssid24 = m.r24 && d ? valor(d, `${m.r24}.SSID`) : '';
       r.ssid5 = m.r5 && d ? valor(d, `${m.r5}.SSID`) : '';
+      r.ligada24 = ligada(d, m.r24);
+      r.ligada5 = ligada(d, m.r5);
       if (r.ssid24 || r.ssid5) r.ssid = r.ssid24 || r.ssid5;
     }
   } catch (e) { log(`Redes principais: leitura dos nomes falhou: ${e.message}`); }
-  return lista;
 }
 
 /** Roteadores com a marca (tag) dada, prontos para a tela. */
@@ -332,10 +339,10 @@ async function lerAparelhos(id) {
  * só para elas (5 GHz igual ou com sufixo; padrão de nomes do provedor) e o comando é acompanhado
  * até a leitura confirmar. Sem marcação: como sempre (rede principal + as de mesmo nome).
  */
-async function trocarWifi(id, { ssid, senha }, { dono = '', por = '', padrao = null } = {}) {
+async function trocarWifi(id, { ssid, senha, habilitar = false }, { dono = '', por = '', padrao = null } = {}) {
   if (dono) {
     try {
-      const c = await redesWifi.alterar({ dono, por, id, pedido: { principais: true, nome: ssid, senha }, padraoNome: padrao });
+      const c = await redesWifi.alterar({ dono, por, id, pedido: { principais: true, nome: ssid, senha, ...(habilitar ? { habilitada: true } : {}) }, padraoNome: padrao });
       return c.estado === 'aguardando' ? 'na-fila' : 'aplicado';
     } catch (e) {
       if (e.nada) return 'aplicado';   // já estava assim
@@ -468,7 +475,7 @@ function origemConfere(req) {
 const ctx = {
   CFG, VERSAO, log, nbi, banco, contas, guarda, sessoes, seg, scripts, estadoAcs, Erro400,
   rota, enviar, arquivo, lerCorpo, ipDe, cookie, definirCookie, exigirSessao, lerSegredo, codigoPrimeiroAcesso,
-  roteadoresDaChave, roteadorDaChave, validarWifi, trocarWifi, comPrincipais, reiniciar, lerAgora, paraTela, lerClientes, gravarClientes, PROJECAO,
+  roteadoresDaChave, roteadorDaChave, validarWifi, trocarWifi, comPrincipais, marcarPrincipais, reiniciar, lerAgora, paraTela, lerClientes, gravarClientes, PROJECAO,
   lerVinculos, gravarVinculos, macNormal, valor,
   validarCanal, trocarCanal, lerAparelhos, canalAtual, redesWifi,
   enderecoAvulso, chaveAvulso, chaveProvedor,
@@ -508,6 +515,7 @@ const servidor = http.createServer(async (req, res) => {
     enviar(res, 404, { erro: 'Não encontrado.' });
   } catch (e) {
     const status = e.status || 500;
+    if (e.detalhe) log(`ACS: falha em ${e.detalhe}`);
     if (status >= 500 && status !== 502 && status !== 504) log(`ERRO ${req.method} ${url.pathname}: ${e.stack || e.message}`);
     if (!res.headersSent) enviar(res, status, { erro: status >= 500 && !e.status ? 'Erro interno. Tente de novo.' : e.message, campo: e.campo, desativado: e.desativado || undefined, reiniciar: e.reiniciar || undefined });
   }

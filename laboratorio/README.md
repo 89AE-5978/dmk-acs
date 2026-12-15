@@ -53,7 +53,7 @@ pelo login). Todo botão da ficha (Ler dados agora, Aparelhos, Wi-Fi, Canal) ref
 2. Na tela técnica do GenieACS (túnel SSH para a 7570), abrir o roteador e conferir em **Faults** se havia
    `cwmp.9003` nos canais `dmk`/`inform` (confirma a causa) e se sumiram depois da atualização.
 3. Esperar um inform (até 5 min) ou reiniciar o roteador: a lista do provedor deve mostrar o login PPPoE e o cliente.
-4. Na ficha: **Ler dados agora**, **Aparelhos**, **Canal** (só 2,4 GHz) e **Wi-Fi** (nome; depois nome + senha forte).
+4. Na ficha: **Atualizar dados** (aba Equipamento), **Aparelhos**, **Canal** (só 2,4 GHz) e **Wi-Fi** (nome; depois nome + senha forte).
 5. Testar uma senha de Wi-Fi fraca (ex.: só letras): se o roteador recusar, o painel agora diz "senha do Wi-Fi: valor recusado".
 6. Se ainda faltar o login: no GenieACS, conferir onde fica o `Username` (`InternetGatewayDevice.WANDevice.*.WANConnectionDevice.*.WANPPPConnection.*.Username`)
    e mandar o log de depuração da sessão (`GENIEACS_DEBUG_FILE`) para ajustar o perfil.

@@ -84,6 +84,6 @@ module.exports = function rotasApp(ctx) {
     const d = await lerCorpo(req);
     const w = validarWifi(d.ssid, d.senha);
     guarda.registrar('app-wifi', { codigo: c.codigo, roteador: id });
-    enviar(res, 200, { situacao: await trocarWifi(id, w, { dono: `avulso:${c.codigo}`, por: `app (${c.usuario})` }) });
+    enviar(res, 200, { situacao: await trocarWifi(id, { ...w, habilitar: d.habilitar === true }, { dono: `avulso:${c.codigo}`, por: `app (${c.usuario})` }) });
   });
 };

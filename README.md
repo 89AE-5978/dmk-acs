@@ -84,14 +84,14 @@ Na ficha do roteador, a aba Wi-Fi lista **todas** as redes que ele informa, pelo
 
 ## Inventário do roteador (somente leitura)
 
-Na ficha do roteador, as abas **Resumo, Internet/WAN, Equipamento, LAN e Diagnóstico** mostram o que o
+Na ficha do roteador, as abas **Internet, Equipamento e Rede local** mostram o que o
 equipamento informa. Na Central, um clique no roteador (lista do provedor) abre o mesmo inventário com os
-dados de gerência (endereço do ACS e connection request), que o provedor não vê.
+dados de gerência (endereço do ACS e connection request, no fim da aba Equipamento), que o provedor não vê.
 
 - **Equipamento**: fabricante, modelo, classe, descrição, serial, hardware, firmware, tempo ligado, último
   reinício (estimado pelo tempo ligado, ou o campo do fabricante), horário e fuso, ID no ACS, último contato;
   MACs separados por WAN, LAN e Wi-Fi, cada um com a interface de origem.
-- **Internet/WAN**: todas as conexões (seletor quando há várias), com tipo, estados administrativo/link/
+- **Internet**: todas as conexões (seletor quando há várias), com tipo, estados administrativo/link/
   conexão, IPv4/IPv6, máscara/prefixo, gateway, DNS, usuário PPPoE (nunca a senha), MAC, MTU, serviços
   (INTERNET, TR069, IPTV, VoIP...), se é a do gerenciamento TR-069, VLAN e prioridade 802.1p, velocidade
   e contadores. "Sem VLAN" só quando o equipamento informa; sem parâmetro de VLAN é "informação indisponível".
@@ -107,7 +107,7 @@ dados de gerência (endereço do ACS e connection request), que o provedor não 
 - **Coleta** (`servidor/lib/inventario-genieacs.js`): 3 provisions próprias (`dmk-inv-equipamento`, `-wan`,
   `-lan`), cada uma no seu canal; só leitura; só a árvore do modelo; lista branca de nomes (padrão e do
   fabricante, ex.: `X_..._VLAN`, `X_..._ServiceList`); nome com cara de credencial nunca tem o valor lido.
-  Caminhos e dados estáveis a cada 6 h; estado, IP e contadores a cada 30 min. "Atualizar inventário" pede a
+  Caminhos e dados estáveis a cada 6 h; estado, IP e contadores a cada 30 min. "Atualizar dados" pede a
   leitura do que o roteador já informou; sem atender na hora, fica na fila e a tela avisa.
 - API: `GET /api/provedor/roteadores/:id/inventario` (+ `POST .../inventario/atualizar`),
   `/api/central/roteadores/:id/inventario`, `GET /api/integracao/inventario?provedor=..&pppoe=..`
