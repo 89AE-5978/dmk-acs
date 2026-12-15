@@ -396,6 +396,21 @@ function contato(id) {
     r = await appBia('GET', '/api/app/eu');
     const rb = r.json.roteadores.find((x) => x.id === 'AV-BIA');
     assert.deepEqual([rb.ssid, rb.ssid24, rb.ssid5, rb.redesPrincipais], ['CASA BIA', 'CASA BIA', 'CASA BIA 5G', 'modelo']);
+    // Rede principal desabilitada: app, lista da Central e ficha avisam; o app só liga se o cliente pedir
+    const daBia = async () => (await appBia('GET', '/api/app/eu')).json.roteadores.find((x) => x.id === 'AV-BIA');
+    const ultimaBia = () => recebidas.filter((t) => t.id === 'AV-BIA' && t.name === 'setParameterValues').pop().parameterValues.map(([c, x]) => [c, x]);
+    await central('POST', avUrl(bia, 'AV-BIA'), { principais: true, nome: 'CASA BIA', habilitada: false });
+    let eu = await daBia();
+    assert.deepEqual([eu.ligada24, eu.ligada5], [false, false], 'app sabe que as redes estão desligadas');
+    const contaDa = async (c) => (await central('GET', '/api/central/resumo')).json.avulsos.find((x) => x.codigo === c.cliente.codigo);
+    const rAna = (await contaDa(ana)).roteador;
+    assert.deepEqual([rAna.ssid, rAna.redesPrincipais], [rAna.ssid24, 'modelo'], 'lista da Central: nome da rede principal, igual à ficha');
+    await appBia('POST', '/api/app/roteadores/AV-BIA/wifi', { ssid: 'CASA BIA 2' });
+    assert.equal(ultimaBia().some(([c]) => c.endsWith('.Enable')), false, 'sem pedir, o app não liga rede');
+    await appBia('POST', '/api/app/roteadores/AV-BIA/wifi', { ssid: 'CASA BIA', habilitar: true });
+    assert.deepEqual(ultimaBia().filter(([c]) => c.endsWith('.Enable')), [[`${C(2)}.Enable`, true], [`${C(6)}.Enable`, true]], 'pedindo, liga só as principais');
+    eu = await daBia();
+    assert.deepEqual([eu.ligada24, eu.ligada5], [true, true]);
     // Outro modelo (W4-300F) sem regra: comportamento antigo
     modo['AV-W4'] = 'aplica';
     await appBia('POST', '/api/app/roteadores/AV-W4/wifi', { ssid: 'BIA 2G' });

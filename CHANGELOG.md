@@ -4,6 +4,34 @@ A versão em uso fica em `VERSION`. O atualizador da VPS (`vps/atualizar.sh`) co
 testa a nova (`testes/teste-*.js`) antes de trocar e recusa versão mais antiga sem `--voltar`.
 Procedimento de cada atualização com mudança de comportamento: `docs/ATUALIZACAO-<versão>.md`.
 
+## 1.9.0 — telas mais organizadas no PC e no celular (15/12/2026)
+Melhorias no que já existia, sem módulo novo. Procedimento: `docs/ATUALIZACAO-1.9.0.md`.
+
+**Redes Wi-Fi (Central e provedor)**
+- PC: redes em linhas compactas à esquerda e a edição (nome, senha, habilitar/desabilitar) sempre à vista à
+  direita. Celular: tocar na rede abre a edição dela; a caixa ao lado marca várias.
+- **Aviso de rede principal desabilitada** na lista, na ficha, ao marcar as principais e ao trocar o Wi-Fi, com a
+  opção de habilitar junto. No app a rede aparece como "Desligada" e o cliente pode ligar ao trocar o Wi-Fi.
+
+**Ficha do roteador**
+- Provedor: de 9 abas para 6 (Wi-Fi, Canal, Aparelhos, Internet, Equipamento, Rede local). O estado da conexão foi
+  para Internet; cliente, vínculo e leitura dos dados, para Equipamento. "Ler dados agora" e "Atualizar
+  inventário" viraram um botão só: **Atualizar dados**.
+- Cliente avulso: a troca de Wi-Fi fica só em Redes Wi-Fi (a aba Roteador tem o atalho e o Reiniciar).
+
+**Celular**
+- Listas da Central e do provedor em cartões, pesquisa na largura toda, menu com as quatro seções sempre visível,
+  ficha em tela inteira e nenhum botão cortado.
+
+**Correções**
+- Lista de clientes avulsos mostrava a primeira rede do roteador; agora mostra a rede principal, como a ficha e o app.
+- Erros em português dizendo o que fazer (antes aparecia "Script execution timed out after 50ms"); o texto técnico
+  vai para o log. Leitura que falha mostra a explicação e o botão **Tentar de novo**, em vez de tela em branco.
+
+**Verificado**: todos os `testes/teste-*.js`; laboratório (GenieACS real, roteadores simulados) em 1366x768 e
+375x812, claro e escuro. **Pendente**: lista de aparelhos preenchida não foi vista no laboratório (a leitura estourava
+o tempo com o computador sobrecarregado); conferir num roteador real depois de atualizar.
+
 ## 1.8.2 — Central: editar as redes Wi-Fi dos clientes avulsos
 - Central → cliente avulso → **Redes Wi-Fi** agora tem o mesmo editor do módulo do provedor: escolher uma ou
   várias redes (2,4 e 5 GHz), trocar nome e senha, **habilitar ou desabilitar** cada rede, enviar só para as

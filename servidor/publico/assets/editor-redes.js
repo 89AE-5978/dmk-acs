@@ -1,8 +1,9 @@
 /* DMK ACS - editor das redes Wi-Fi do roteador (uma a uma, pelo caminho real) e redes principais.
- * Usado pelo módulo do provedor (ficha do roteador) e pela Central (clientes avulsos). */
+ * Usado pelo módulo do provedor (ficha do roteador) e pela Central (clientes avulsos).
+ * PC: as redes à esquerda e a edição sempre visível à direita. Celular: a lista; tocar na rede abre a edição. */
 'use strict';
 (() => {
-  const { el, ic, avisar, api, campo, erroNoCampo, botaoCarregando, carregandoHtml, vazioHtml, dataHora, haQuanto, confirmar } = window.DMK;
+  const { el, ic, avisar, api, campo, erroNoCampo, botaoCarregando, carregandoHtml, vazioHtml, falhaNaTela, fimDeSessao, dataHora, haQuanto, confirmar } = window.DMK;
   const { DMKNomeSsid } = window;
 
   // Redes Wi-Fi uma a uma: todas as redes que o roteador informa, escolhidas pelo caminho real.
@@ -10,6 +11,7 @@
   function desenhar(corpo, o) {
     const { j, r, url } = o;
     corpo.innerHTML = '';   // tira o "carregando" de quem chamou
+    corpo.classList.add('redes-aba');   // altura da janela: cada coluna rola por dentro
     const tratarErro = o.tratarErro || ((e) => avisar('Não deu certo', e.message, 'erro'));
     const sel = new Set();
     let dados = null, temporizador = null;
@@ -18,7 +20,9 @@
 
     j.rodape.innerHTML = '';
     const enviar = el(`<button type="button" class="btn primario">${ic('enviar')}<span>Enviar</span></button>`);
-    j.rodape.append(...(o.botoesRodape ? o.botoesRodape() : []), enviar);
+    // Celular: a lista e a edição são duas telas; este botão abre a edição do que está marcado
+    const abrirEdicao = el(`<button type="button" class="btn primario so-celular">${ic('wifi')}<span>Editar</span></button>`);
+    j.rodape.append(...(o.botoesRodape ? o.botoesRodape() : []), abrirEdicao, enviar);
 
     const topo = el(`<div class="redes-topo"><div><strong>Redes Wi-Fi do roteador</strong><small class="fraco" data-lido></small></div></div>`);
     const atualizar = el(`<button type="button" class="btn">${ic('atualizar')}<span>Atualizar lista</span></button>`);
@@ -29,41 +33,66 @@
     if (o.abrirPadrao) botoesTopo.append(padrao);
     botoesTopo.append(atualizar);
     topo.append(botoesTopo);
-    const escolha = el('<label class="rotulo inteiro"><span>Rede a editar</span></label>');
-    const seletorRede = DMK.seletor([], '', (v) => { sel.clear(); if (v) sel.add(v); desenharTabela(); prepararFormulario(); });
-    escolha.append(seletorRede.el, el('<small class="ajuda">Para aplicar a mesma alteração em outras redes, marque cada uma na lista.</small>'));
     const tabela = el('<div class="tabela-redes" role="group" aria-label="Redes Wi-Fi"></div>');
     // Redes principais: as que o app do cliente, o DMK Prisma e este painel usam ao trocar "o Wi-Fi"
     const caixaPrincipais = el(`<div class="principais-caixa"><span class="principais-ico">${ic('wifi')}</span><div><strong>Redes principais</strong><small class="fraco" data-principais-txt></small></div><div class="principais-botoes"></div></div>`);
-    const usarPrincipaisBtn = el(`<button type="button" class="btn">${ic('ok')}<span>Selecionar principais</span></button>`);
+    const avisoPrincipais = el(`<p class="principais-aviso oculto">${ic('alerta')}<span></span></p>`);
+    caixaPrincipais.append(avisoPrincipais);
+    const usarPrincipaisBtn = el(`<button type="button" class="btn">${ic('ok')}<span>Editar as principais</span></button>`);
     const marcarPrincipaisBtn = el(`<button type="button" class="btn">${ic('etiqueta')}<span>Marcar redes principais</span></button>`);
     caixaPrincipais.querySelector('.principais-botoes').append(usarPrincipaisBtn, marcarPrincipaisBtn);
-    usarPrincipaisBtn.addEventListener('click', () => { sel.clear(); for (const c of caminhosPrincipais()) sel.add(c); seletorRede.definir(sel.size === 1 ? [...sel][0] : ''); prepararFormulario(); });
+    usarPrincipaisBtn.addEventListener('click', () => { sel.clear(); for (const c of caminhosPrincipais()) sel.add(c); prepararFormulario(); });
     marcarPrincipaisBtn.addEventListener('click', () => DMK.Principais.abrir({ url: `${url}/principais`, roteador: r, dados, paraModelo: !!o.paraModelo, urlRegras: o.urlRegras || '', aoSalvar: (x) => {
       aplicar(x);
       sel.clear(); for (const c of caminhosPrincipais()) sel.add(c);
-      seletorRede.definir(sel.size === 1 ? [...sel][0] : '');
       prepararFormulario();
     } }));
     const form = el('<form class="form" autocomplete="off"></form>');
     const nome = campo({ rotulo: 'Nome do Wi-Fi (SSID)', nome: 'nome', max: 64, placeholder: 'em branco: manter o nome', ajuda: '' });
     const previa = nome.querySelector('small.ajuda');
-    const senha = campo({ rotulo: 'Nova senha', nome: 'senha', tipo: 'password', max: 63, placeholder: 'em branco: manter a senha', ajuda: 'Em branco, a senha atual continua.' });
+    const senha = campo({ rotulo: 'Nova senha', nome: 'senha', tipo: 'password', max: 63, placeholder: 'manter a atual', ajuda: 'Em branco, a senha atual continua.' });
     const olho = el(`<button type="button" class="btn ico" title="Mostrar senha">${ic('olho')}</button>`);
     const inp = senha.querySelector('input');
     const linha = el('<div class="com-botao"></div>');
     inp.replaceWith(linha); linha.append(inp, olho);
     olho.addEventListener('click', () => { inp.type = inp.type === 'password' ? 'text' : 'password'; });
+    // Estado: as três opções à vista (antes ficavam escondidas num seletor)
     let estadoEscolhido = '';
-    const estado = el('<label class="rotulo"><span>Estado da rede</span></label>');
-    const seletorEstado = DMK.seletor([{ valor: '', rotulo: 'Manter como está' }, { valor: 'ligar', rotulo: 'Habilitada' }, { valor: 'desligar', rotulo: 'Desabilitada' }], '', (v) => { estadoEscolhido = v; });
-    estado.append(seletorEstado.el, el('<small class="ajuda">Selecionar uma rede não a habilita.</small>'));
+    const estado = el('<div class="rotulo inteiro"><span>Estado da rede</span><div class="opcoes-estado" role="radiogroup" aria-label="Estado da rede"></div><small class="ajuda">Nome e senha novos não ligam uma rede desabilitada.</small></div>');
+    const botoesEstado = [['', 'Manter', 'ok'], ['ligar', 'Habilitar', 'ligar'], ['desligar', 'Desabilitar', 'fechar']].map(([v, rot, icone]) => {
+      const b = el(`<button type="button" role="radio" data-estado="${v}">${ic(icone)}<span>${rot}</span></button>`);
+      b.addEventListener('click', () => definirEstado(v));
+      estado.querySelector('.opcoes-estado').append(b);
+      return b;
+    });
+    function definirEstado(v) {
+      estadoEscolhido = v;
+      for (const b of botoesEstado) { const on = b.dataset.estado === v; b.classList.toggle('ativo', on); b.setAttribute('aria-checked', String(on)); }
+      if (dados) avisarDesligadas();
+    }
     const faltas = el('<div class="aviso-caixa inteiro oculto"></div>');
-    form.append(escolha, nome, senha, estado, faltas);
+    const desligadas = el(`<div class="aviso-caixa atencao inteiro oculto" role="status">${ic('alerta')}<span></span><button type="button" class="btn">Habilitar junto</button></div>`);
+    desligadas.querySelector('button').addEventListener('click', () => definirEstado('ligar'));
+    form.append(desligadas, nome, senha, estado, faltas);
     form.addEventListener('submit', (e) => { e.preventDefault(); enviar.click(); });
     const historico = el('<div class="comandos-wifi"></div>');
-    corpo.append(topo, caixaPrincipais, tabela, form, historico);
-    corpo.insertBefore(el(carregandoHtml('Lendo as redes do roteador…')), tabela);
+    const voltar = el(`<button type="button" class="btn ico so-celular" aria-label="Voltar para as redes" title="Voltar para as redes">${ic('esq')}</button>`);
+    const editando = el('<div class="edicao-topo"><div><small>Editando</small><strong></strong></div></div>');
+    editando.prepend(voltar);
+    const esquerda = el('<section class="redes-lista"></section>');
+    const direita = el('<section class="redes-edicao" aria-label="Editar rede"></section>');
+    esquerda.append(topo, caixaPrincipais, tabela);
+    direita.append(editando, form, historico);
+    corpo.append(esquerda, direita);
+    const mostrarEdicao = (sim) => { corpo.classList.toggle('editando', sim); j.rodape.classList.toggle('editando', sim); };
+    mostrarEdicao(false);
+    abrirEdicao.addEventListener('click', () => mostrarEdicao(true));
+    voltar.addEventListener('click', () => mostrarEdicao(false));
+    enviar.classList.add('btn-enviar-rede');
+    enviar.disabled = abrirEdicao.disabled = true;
+    const carregando = el(carregandoHtml('Lendo as redes do roteador…'));
+    corpo.classList.add('lendo');
+    corpo.prepend(carregando);
 
     const redeDe = (c) => dados.redes.find((x) => x.caminho === c);
     const escolhidas = () => dados.redes.filter((x) => sel.has(x.caminho));
@@ -78,9 +107,16 @@
       const desc = (c) => { const x = redeDe(c); return x ? `${x.id} (${x.nome || 'sem nome'})` : 'rede que não aparece mais'; };
       caixaPrincipais.classList.toggle('definidas', !!p);
       marcarPrincipaisBtn.querySelector('span').textContent = p ? 'Alterar' : 'Marcar redes principais';
+      caixaPrincipais.title = p ? `${o.quemMuda || 'O app do cliente e o DMK Prisma mudam'} só estas redes.` : '';
       usarPrincipaisBtn.classList.toggle('oculto', !p || usandoPrincipais());
+      const fora = caminhosPrincipais().map(redeDe).filter((x) => x && x.habilitada === false);
+      caixaPrincipais.classList.toggle('com-desligada', fora.length > 0);
+      // Com as principais em edição, o mesmo aviso já está ao lado, com o botão de habilitar (PC)
+      avisoPrincipais.classList.toggle('oculto', !fora.length);
+      avisoPrincipais.classList.toggle('repetido', usandoPrincipais());
+      avisoPrincipais.querySelector('span').textContent = fora.length ? `${fora.map((x) => `${x.id} (${x.nome || 'sem nome'})`).join(' e ')}: ${fora.length > 1 ? 'desabilitadas' : 'desabilitada'} no roteador. O cliente não vê ${fora.length > 1 ? 'essas redes' : 'essa rede'}. Habilite ou marque outra.` : '';
       txt.textContent = p
-        ? `${p.origem === 'modelo' ? `Regra de todos os ${p.modelo}: ` : o.paraModelo ? 'Só deste roteador: ' : ''}2,4 GHz: ${p.r24 ? desc(p.r24) : 'nenhuma'} · 5 GHz: ${p.r5 ? `${desc(p.r5)}, ${p.modo5 === 'separada' ? `nome + "${p.sufixo5}"` : 'mesmo nome'}` : 'não usar'}. ${o.quemMuda || 'O app do cliente e o DMK Prisma mudam'} só estas.`
+        ? `${p.origem === 'modelo' ? `Regra de todos os ${p.modelo}: ` : o.paraModelo ? 'Só deste roteador: ' : ''}2,4 GHz: ${p.r24 ? desc(p.r24) : 'nenhuma'} · 5 GHz: ${p.r5 ? `${desc(p.r5)}, ${p.modo5 === 'separada' ? `nome + "${p.sufixo5}"` : 'mesmo nome'}` : 'não usar'}.`
         : `Nenhuma marcada: ${(o.quemMuda || 'O app do cliente e o DMK Prisma mudam').replace(/^O/, 'o')} a primeira rede com nome e as de mesmo nome. Marque as redes certas ${o.paraModelo ? '(para este roteador ou para todos do mesmo modelo)' : 'deste roteador'}.`;
     }
 
@@ -113,27 +149,25 @@
         return;
       }
       for (const x of dados.redes) {
-        const pode = ['nome', 'senha', 'habilitada'].map((k) => [k, x.campos[k]]);
-        const lin = el(`<label class="rede-linha"><input type="checkbox"><span class="rede-id mono"></span>
-          <span class="rede-nome"><strong></strong><small class="fraco"></small></span>
-          <span class="selo ${x.habilitada === false ? 'desl' : x.habilitada ? 'ok' : 'espera'}">${x.habilitada === false ? 'Desabilitada' : x.habilitada ? 'Habilitada' : 'Estado não informado'}</span>
-          <span class="rede-campos"></span></label>`);
+        const travado = ['nome', 'senha', 'habilitada'].filter((k) => !(x.campos[k] && x.campos[k].gravavel));
+        const lin = el(`<div class="rede-linha"><label class="rede-marca" title="Marcar para editar junto com outras"><input type="checkbox"></label>
+          <button type="button" class="rede-abrir"><span class="rede-nome"><strong></strong><small class="fraco"></small></span>
+          <span class="selo ${x.habilitada === false ? 'desl' : x.habilitada ? 'ok' : 'espera'}">${x.habilitada === false ? 'Desabilitada' : x.habilitada ? 'Habilitada' : 'Sem informação'}</span></button></div>`);
         const cb = lin.querySelector('input');
         cb.checked = sel.has(x.caminho);
-        cb.setAttribute('aria-label', `Selecionar ${x.id} ${x.nome}`);
-        cb.addEventListener('change', () => { if (cb.checked) sel.add(x.caminho); else sel.delete(x.caminho); seletorRede.definir(sel.size === 1 ? [...sel][0] : ''); prepararFormulario(); });
-        lin.querySelector('.rede-id').textContent = x.id;
-        lin.querySelector('.rede-id').title = x.caminho;
+        cb.setAttribute('aria-label', `Marcar ${x.id} ${x.nome}`);
+        cb.addEventListener('change', () => { if (cb.checked) sel.add(x.caminho); else sel.delete(x.caminho); prepararFormulario(); });
+        // Tocar na rede: edita só ela (a caixa ao lado soma outras)
+        lin.querySelector('.rede-abrir').addEventListener('click', () => { sel.clear(); sel.add(x.caminho); prepararFormulario(); mostrarEdicao(true); });
+        lin.querySelector('.rede-abrir').title = `Editar ${x.id}`;
         lin.querySelector('strong').textContent = x.nome || '(sem nome)';
-        lin.querySelector('small').textContent = faixaTxt(x);
+        lin.querySelector('small').textContent = `${x.id} · ${faixaTxt(x)}${travado.length ? ' · parte só leitura' : ''}`;
         const pr = dados.principais;
         if (pr && (pr.r24 === x.caminho || pr.r5 === x.caminho)) {
-          const t = el(`<span class="tag-principal">${ic('ok')}<span></span></span>`);
-          t.querySelector('span').textContent = pr.r24 === x.caminho ? 'Principal 2,4 GHz' : 'Principal 5 GHz';
-          lin.querySelector('.rede-nome').append(t);
+          const t = el(`<span class="tag-principal">${ic('ok')}<span>Principal</span></span>`);
+          t.title = pr.r24 === x.caminho ? 'Rede principal de 2,4 GHz' : 'Rede principal de 5 GHz';
+          lin.querySelector('strong').after(t);
         }
-        lin.querySelector('.rede-campos').textContent = pode.filter(([, c]) => c && c.gravavel).length === 3 ? 'Nome, senha e estado editáveis'
-          : pode.map(([k, c]) => `${{ nome: 'Nome', senha: 'Senha', habilitada: 'Estado' }[k]}: ${!c ? 'não informado' : c.gravavel ? 'editável' : 'somente leitura'}`).join(' · ');
         lin.classList.toggle('marcada', cb.checked);
         tabela.append(lin);
       }
@@ -142,10 +176,14 @@
     // Avisa já na tela o que as redes selecionadas não deixam alterar (o servidor confere de novo).
     function prepararFormulario() {
       const xs = escolhidas();
-      if (dados) {
-        seletorRede.opcoes([{ valor: '', rotulo: usandoPrincipais() ? 'Redes principais' : sel.size > 1 ? `${sel.size} redes marcadas` : 'Escolha uma rede' }, ...dados.redes.map((r2) => ({ valor: r2.caminho, rotulo: `${r2.id} · ${r2.nome || '(sem nome)'} · ${faixaTxt(r2)}` }))]);
-        seletorRede.definir(sel.size === 1 ? [...sel][0] : '');
-      }
+      const titulo = !xs.length ? 'Escolha uma rede na lista'
+        : usandoPrincipais() ? `Redes principais: ${xs.map((x) => x.nome || x.id).join(' e ')}`
+          : xs.length === 1 ? `${xs[0].nome || '(sem nome)'} · ${xs[0].id}` : `${xs.length} redes: ${xs.map((x) => x.id).join(', ')}`;
+      editando.querySelector('strong').textContent = titulo;
+      editando.title = titulo;
+      abrirEdicao.querySelector('span').textContent = usandoPrincipais() ? 'Editar as principais' : xs.length > 1 ? `Editar ${xs.length} redes` : 'Editar';
+      abrirEdicao.disabled = !xs.length;
+      form.classList.toggle('sem-rede', !xs.length);
       enviar.querySelector('span').textContent = usandoPrincipais() ? 'Enviar para as principais' : xs.length > 1 ? `Enviar para ${xs.length} redes` : 'Enviar';
       if (dados) desenharPrincipais();
       enviar.disabled = !xs.length;
@@ -161,6 +199,14 @@
       faltas.querySelector('span').textContent = `Neste roteador: ${avisos.join('; ')}. Pedido que use esses campos é recusado sem enviar nada.`;
       desenharTabela();
       atualizarPrevia();
+      avisarDesligadas();
+    }
+    // Rede selecionada que está desabilitada: trocar nome e senha não faz o cliente enxergar a rede
+    function avisarDesligadas() {
+      const fora = escolhidas().filter((x) => x.habilitada === false);
+      desligadas.classList.toggle('oculto', !fora.length || estadoEscolhido !== '');
+      desligadas.querySelector('button').classList.toggle('oculto', fora.some((x) => !(x.campos.habilitada && x.campos.habilitada.gravavel)));
+      desligadas.querySelector('span').textContent = `${fora.map((x) => x.nome || x.id).join(' e ')}: ${fora.length > 1 ? 'redes desabilitadas' : 'rede desabilitada'}. Os aparelhos não enxergam ${fora.length > 1 ? 'essas redes' : 'essa rede'} até habilitar.`;
     }
 
     function desenharHistorico() {
@@ -181,19 +227,27 @@
 
     function aplicar(x) {
       dados = x;
-      corpo.querySelector('.carregando')?.remove();
+      carregando.remove();
+      corpo.classList.remove('lendo');
+      definirEstado(estadoEscolhido);
       for (const c of [...sel]) if (!redeDe(c)) sel.delete(c);
       // Ao abrir: já vêm selecionadas as redes principais (sem precisar marcar uma a uma)
       if (primeiraLeitura) { primeiraLeitura = false; if (!sel.size) for (const c of caminhosPrincipais()) if (redeDe(c)) sel.add(c); }
       desenharPrincipais();
-      topo.querySelector('[data-lido]').textContent = `${dados.modelo ? `${dados.modelo} · ` : ''}${dados.redes.length} ${dados.redes.length === 1 ? 'rede' : 'redes'} · dados de ${dados.lidoEm ? `${dataHora(dados.lidoEm)} (${haQuanto(dados.lidoEm)})` : 'ainda não lidos'}`;
+      topo.querySelector('[data-lido]').textContent = `${dados.redes.length} ${dados.redes.length === 1 ? 'rede' : 'redes'} · ${dados.lidoEm ? `lido ${haQuanto(dados.lidoEm)}` : 'ainda não lidas'}`;
+      topo.title = dados.lidoEm ? `Leitura de ${dataHora(dados.lidoEm)}` : '';
       prepararFormulario();
       desenharHistorico();
       clearTimeout(temporizador);
       // Comando pendente: confere sozinho a cada 15 s enquanto a ficha estiver aberta
       if (dados.comandos.some((c) => !['confirmada', 'erro'].includes(c.estado))) temporizador = setTimeout(() => { if (tabela.isConnected) ler(); }, 15000);
     }
-    async function ler() { try { aplicar(await api('GET', url)); } catch (e) { tratarErro(e); } }
+    async function ler() {
+      try { aplicar(await api('GET', url)); } catch (e) {
+        if (dados || fimDeSessao(e)) return tratarErro(e);
+        if (corpo.isConnected) falhaNaTela(corpo, e, () => j.irPara(o.aba));
+      }
+    }
 
     atualizar.addEventListener('click', async () => {
       botaoCarregando(atualizar, true);
@@ -225,10 +279,10 @@
       botaoCarregando(enviar, true);
       try {
         const x = await api('POST', url, pedido);
-        form.reset(); seletorEstado.definir(''); estadoEscolhido = '';
+        form.reset(); definirEstado('');
         aplicar(x);
         const c = x.comando;
-        avisar(c.rotulo, c.estado === 'aguardando' ? 'O roteador recebe no próximo contato (até 5 minutos).' : c.mensagem || 'Acompanhe abaixo.', c.estado === 'erro' ? 'erro' : undefined);
+        avisar(c.rotulo, c.estado === 'aguardando' ? 'O roteador recebe no próximo contato (até 5 minutos).' : c.mensagem || 'Acompanhe em "Últimos comandos".', c.estado === 'erro' ? 'erro' : undefined);
         if (o.aoEnviar) o.aoEnviar();
       } catch (e) {
         if (!(e.campo && e.campo !== 'redes' && erroNoCampo(form, e.campo, e.message))) tratarErro(e);

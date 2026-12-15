@@ -19,6 +19,7 @@ const FALHAS = {
 };
 // Falhas do próprio GenieACS (não é o roteador que recusou)
 const FALHAS_ACS = {
+  'timed out': 'o servidor demorou para processar. Tente de novo em instantes',
   too_many_commits: 'o ACS não conseguiu concluir a leitura/gravação (repetiu demais)',
   too_many_rpcs: 'o ACS não conseguiu concluir (pedidos demais na mesma conexão)',
   timeout: 'o roteador parou de responder no meio do comando',
@@ -53,8 +54,9 @@ function explicarFalha(f) {
 function fraseDaFalha(f) {
   const codigo = String(f.code || '');
   if (/^cwmp\./.test(codigo)) return `O roteador recusou o comando: ${explicarFalha(f)}`;
-  const chave = Object.keys(FALHAS_ACS).find((k) => codigo.includes(k));
-  return `O ACS não conseguiu concluir o comando: ${chave ? `${FALHAS_ACS[chave]} (${f.message || codigo}).` : `${f.message || codigo}.`}`;
+  // O texto técnico (em inglês) vai só para o log do painel, nunca para a tela
+  const chave = Object.keys(FALHAS_ACS).find((k) => codigo.includes(k) || String(f.message || '').includes(k));
+  return `O ACS não conseguiu concluir o comando: ${chave ? FALHAS_ACS[chave] : 'erro interno do servidor. Tente de novo; se continuar, avise a DMK'}.`;
 }
 
 function criarNbi(base) {
@@ -131,7 +133,7 @@ function criarNbi(base) {
         if (falha) {
           await pedir('DELETE', `/tasks/${encodeURIComponent(idTarefa)}`);
           await pedir('DELETE', `/faults/${encodeURIComponent(falha._id)}`);
-          throw Object.assign(new Error(fraseDaFalha(falha)), { status: 422 });
+          throw Object.assign(new Error(fraseDaFalha(falha)), { status: 422, detalhe: `${idDispositivo}: ${falha.code || ''} ${falha.message || ''}`.trim() });
         }
       }
       return { situacao: 'na-fila', tarefa: id };

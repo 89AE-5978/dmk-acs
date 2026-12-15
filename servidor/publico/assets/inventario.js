@@ -1,9 +1,9 @@
-/* DMK ACS - inventário do roteador (somente leitura): abas Resumo, Internet/WAN, Equipamento, LAN e
- * Diagnóstico. Usa os mesmos componentes do painel (dados, mini-lista, selo, seletor). Cada valor sem
+/* DMK ACS - inventário do roteador (somente leitura): abas Internet, Equipamento e
+ * Rede local. Usa os mesmos componentes do painel (dados, mini-lista, selo, seletor). Cada valor sem
  * dado mostra o motivo ("Não informado pelo equipamento", "Ainda não coletado"...). */
 'use strict';
 (() => {
-  const { esc, el, ic, api, avisar, dataHora, haQuanto, carregandoHtml, botaoCarregando, seletor } = window.DMK;
+  const { esc, el, ic, api, avisar, dataHora, haQuanto, carregandoHtml, botaoCarregando, seletor, falhaNaTela, fimDeSessao } = window.DMK;
 
   const SIT = {
     'nao-informado': 'Não informado pelo equipamento',
@@ -55,7 +55,7 @@
    *   url: endereço do inventário (GET) — o "atualizar" é url + '/atualizar' (POST)
    *   rodape(): o elemento do rodapé da janela; botoes(): botões extras do rodapé (ex.: Reiniciar)
    */
-  function criar({ url, rodape, botoes = () => [], tratarErro = (e) => avisar('Não deu certo', e.message, 'erro') }) {
+  function criar({ url, rodape, botoes = () => [], topoEquipamento = null, aoAtualizar = null, tratarErro = (e) => avisar('Não deu certo', e.message, 'erro') }) {
     let dados = null, pedido = null, wanSel = null;
     const obter = (forcar = false) => {
       if (forcar || !pedido) pedido = api('GET', url).then((d) => { dados = d; return d; }).catch((e) => { pedido = null; throw e; });
@@ -63,65 +63,65 @@
     };
     function rodapePadrao(redesenhar) {
       const r = rodape(); r.innerHTML = '';
-      const b = el(`<button type="button" class="btn">${ic('atualizar')}<span>Atualizar inventário</span></button>`);
+      const b = el(`<button type="button" class="btn">${ic('atualizar')}<span>Atualizar dados</span></button>`);
       b.addEventListener('click', async () => {
         botaoCarregando(b, true);
         try {
           const x = await api('POST', `${url}/atualizar`);
           dados = x.inventario; pedido = Promise.resolve(dados);
           avisar(x.situacao === 'aplicado' ? 'Inventário lido agora' : 'Leitura na fila do roteador', x.texto);
+          if (aoAtualizar) await aoAtualizar(x.situacao);
           redesenhar();
         } catch (e) { botaoCarregando(b, false); tratarErro(e); }
       });
       r.append(...botoes(), b);
     }
     const aba = (desenho) => async (corpo) => {
-      corpo.innerHTML = carregandoHtml('Lendo o inventário…');
-      const redesenhar = () => { corpo.innerHTML = ''; desenho(corpo, dados); rodapePadrao(redesenhar); };
-      try { await obter(); if (corpo.isConnected) redesenhar(); } catch (e) { if (corpo.isConnected) { corpo.innerHTML = ''; tratarErro(e); } }
+      const tentar = async () => {
+        corpo.innerHTML = carregandoHtml('Lendo os dados do roteador…');
+        try { await obter(); if (corpo.isConnected) redesenhar(); } catch (e) {
+          if (fimDeSessao(e)) return tratarErro(e);
+          if (corpo.isConnected) falhaNaTela(corpo, e, tentar);
+        }
+      };
+      const redesenhar = () => { if (!corpo.isConnected) return; corpo.innerHTML = ''; desenho(corpo, dados); rodapePadrao(redesenhar); };
+      rodape().innerHTML = '';
+      await tentar();
     };
     function aviso(d) {
       const p = d.coleta && d.coleta.pendente;
       return p ? `<div class="aviso-caixa inteiro inv-aviso">${ic('relogio')}<span>${esc(p.texto)}${p.desde ? ` (pedido ${esc(haQuanto(p.desde))})` : ''}</span></div>` : '';
     }
 
-    function resumo(corpo, d) {
-      const r = d.resumo, e = d.estado;
-      const w = r.wanPrincipal || {};
-      corpo.innerHTML = `${aviso(d)}<div class="dados">
-        ${dado('roteador', 'Modelo', valor(r.modelo))}${dado('chip', 'Firmware', valor(r.firmware))}
-        ${dado('etiqueta', 'Serial', valor(r.serial, { mono: true }))}${dado('relogio', 'Tempo ligado', valor(r.uptime, { fmt: duracao }))}
-        ${dado('link', 'WAN principal', w.id ? `${valor(w.nome)} <small class="fraco">(${esc(w.comprovadaPor)})</small>` : `<span class="fraco">${esc(w.texto)}</span>`, true)}
-        ${w.id ? `${dado('cabo', 'Tipo de conexão', valor(w.tipo))}${dado('ip', 'IP', valor(w.ip, { mono: true }))}${dado('etiqueta', 'VLAN', vlanTxt(w.vlan))}` : ''}
-        ${dado('relogio', 'Último contato com o ACS', r.ultimoContato ? `${esc(dataHora(r.ultimoContato))} <small class="fraco">(${esc(haQuanto(r.ultimoContato))})</small>` : '—')}
-      </div>
-      <h4 class="secao">Estado e conectividade</h4>
-      <div class="inv-estados">
+    // Contato com o ACS x WAN ativa x acesso à internet: no topo da aba Internet
+    function estadoHtml(d) {
+      const e = d.estado;
+      return `<div class="inv-estados">
         <div class="inv-estado"><strong>Contato com o ACS</strong>${selo(e.acs.online, 'Online no ACS', 'Sem contato recente')}<small class="fraco">Último Inform ${esc(e.acs.ultimoInform ? haQuanto(e.acs.ultimoInform) : '—')} · intervalo ${temV(e.acs.intervaloInform) ? esc(duracao(e.acs.intervaloInform.v)) : esc(SIT[e.acs.intervaloInform && e.acs.intervaloInform.sit] || SIT['nao-informado'])}</small></div>
         <div class="inv-estado"><strong>Conexão WAN</strong>${selo(e.wanAtiva.v, 'Ativa', 'Não ativa', 'Não comprovada')}<small class="fraco">${esc(e.wanAtiva.texto)}</small></div>
         <div class="inv-estado"><strong>Acesso à internet</strong>${selo(null, '', '', 'Não verificado')}<small class="fraco">${esc(e.internet.texto)}</small>${e.internet.indicios.length ? `<ul class="inv-indicios">${e.internet.indicios.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}</div>
-      </div>
-      <p class="fraco inv-coleta">Última coleta: ${esc(d.coleta.ultimaEm ? `${dataHora(d.coleta.ultimaEm)} (${haQuanto(d.coleta.ultimaEm)})` : 'nenhuma ainda')} · dados estáveis a cada ${d.coleta.intervalos.estaticoH} h, estado e contadores a cada ${d.coleta.intervalos.dinamicoMin} min.</p>`;
+      </div>`;
     }
 
     function internet(corpo, d) {
       if (!d.wans.length) {
-        corpo.innerHTML = `${aviso(d)}<p class="fraco">Nenhuma conexão WAN informada pelo equipamento ${d.coleta.ultimaEm ? '' : '(ainda não coletado: aguardando o próximo contato)'}.</p>`;
+        corpo.innerHTML = `${aviso(d)}${estadoHtml(d)}<p class="fraco">Nenhuma conexão WAN informada pelo equipamento ${d.coleta.ultimaEm ? '' : '(ainda não coletado: aguardando o próximo contato)'}.</p>`;
         return;
       }
       if (!wanSel || !d.wans.some((w) => w.id === wanSel)) wanSel = (d.wans.find((w) => w.principal) || d.wans[0]).id;
       const w = d.wans.find((x) => x.id === wanSel);
-      corpo.innerHTML = aviso(d);
+      corpo.innerHTML = aviso(d) + estadoHtml(d) + '<h4 class="secao">Conexão</h4>';
       if (d.wans.length > 1) {
         const linha = el('<div class="inv-seletor"><span class="fraco">Conexão:</span></div>');
         const rot = (x) => `${temV(x.nome) ? x.nome.v : x.caminho}${x.principal ? ' (principal)' : ''} · ${temV(x.tipo) ? x.tipo.v : '?'}`;
         linha.append(seletor(d.wans.map((x) => ({ valor: x.id, rotulo: rot(x) })), wanSel, (v) => { wanSel = v; internet(corpo, d); }).el);
         corpo.append(linha);
       }
-      const est = w.estados;
+      const est = w.estados, pr = d.resumo.wanPrincipal || {};
+      if (!pr.id && pr.texto) corpo.append(el(`<p class="fraco">${esc(pr.texto)}</p>`));
       const extras6 = (w.ipv6.extras || []).map((x) => `${esc(x.nome)}: ${valor(x, { mono: true })}`).join('<br>');
       corpo.append(el(`<div class="dados">
-        ${dado('etiqueta', 'Nome', valor(w.nome))}${dado('chip', 'Caminho no equipamento', `<span class="mono">${esc(w.caminho)}</span>`)}
+        ${dado('etiqueta', 'Nome', `${valor(w.nome)}${w.principal && pr.comprovadaPor ? ` <small class="fraco">(principal: ${esc(pr.comprovadaPor)})</small>` : ''}`)}${dado('chip', 'Caminho no equipamento', `<span class="mono">${esc(w.caminho)}</span>`)}
         ${dado('cabo', 'Tipo', valor(w.tipo))}${dado('chip', 'Acesso', valor(w.acesso))}
         ${dado('ligar', 'Estado administrativo', valor(est.administrativo, { fmt: simNao }))}${dado('cabo', 'Link', valor(est.link))}
         ${dado('online', 'Conexão', valor(est.conexao))}${dado('relogio', 'Conectada há', valor(w.uptime, { fmt: duracao }))}
@@ -144,8 +144,9 @@
 
     function equipamento(corpo, d) {
       const q = d.equipamento;
-      if (!q) { corpo.innerHTML = `<p class="fraco">${esc(SIT['nao-coletado'])}</p>`; return; }
-      corpo.innerHTML = `${aviso(d)}<div class="dados">
+      const topo = topoEquipamento ? `<div class="dados tres">${topoEquipamento().map(([i, rot, v, mono]) => dado(i, rot, v ? `<span class="${mono ? 'mono' : ''}">${esc(v)}</span>` : '—')).join('')}</div><h4 class="secao">Equipamento</h4>` : '';
+      if (!q) { corpo.innerHTML = `${aviso(d)}${topo}<p class="fraco">${esc(SIT['nao-coletado'])}</p>${coletaHtml(d)}`; return; }
+      corpo.innerHTML = `${aviso(d)}${topo}<div class="dados tres">
         ${dado('chip', 'Fabricante', valor(q.fabricante))}${dado('roteador', 'Modelo', valor(q.modelo))}
         ${dado('chip', 'Classe do produto', valor(q.classe))}${dado('etiqueta', 'Descrição', valor(q.descricao))}
         ${dado('etiqueta', 'Número de série', valor(q.serial, { mono: true }))}${dado('chip', 'OUI', valor(q.oui, { mono: true }))}
@@ -154,10 +155,10 @@
         ${q.extrasReinicio.map((x) => dado('reiniciar', x.nome, valor(x))).join('')}
         ${dado('relogio', 'Horário do aparelho', valor(q.horario))}${dado('relogio', 'Fuso informado', valor(q.fuso))}
         ${dado('etiqueta', 'Identificador no ACS', `<span class="mono">${esc(q.idAcs)}</span>`, true)}
-        ${dado('relogio', 'Último contato', d.resumo.ultimoContato ? esc(dataHora(d.resumo.ultimoContato)) : '—')}${dado('relogio', 'Primeiro contato', q.registradoEm ? esc(dataHora(q.registradoEm)) : '—')}
+        ${topoEquipamento ? '' : dado('relogio', 'Último contato', d.resumo.ultimoContato ? esc(dataHora(d.resumo.ultimoContato)) : '—')}${dado('relogio', 'Primeiro contato', q.registradoEm ? esc(dataHora(q.registradoEm)) : '—')}
       </div>
       <h4 class="secao">Endereços MAC</h4>
-      ${tabela(['MAC', 'Tipo', 'Interface'], q.macs.map((m) => [`<span class="mono">${esc(m.mac)}</span>`, esc(m.tipo), `<span class="mono fraco">${esc(m.interface)}</span>`]), SIT['nao-informado'])}`;
+      ${tabela(['MAC', 'Tipo', 'Interface'], q.macs.map((m) => [`<span class="mono">${esc(m.mac)}</span>`, esc(m.tipo), `<span class="mono fraco">${esc(m.interface)}</span>`]), SIT['nao-informado'])}${coletaHtml(d)}`;
     }
 
     function lan(corpo, d) {
@@ -172,13 +173,13 @@
         p.contadores && (p.contadores.BytesSent || p.contadores.BytesReceived) ? `${esc(temV(p.contadores.BytesSent) ? bytes(p.contadores.BytesSent.v) : '—')} / ${esc(temV(p.contadores.BytesReceived) ? bytes(p.contadores.BytesReceived.v) : '—')}` : '<span class="fraco">—</span>']), SIT['nao-informado'])}
       <h4 class="secao">Redes Wi-Fi (leitura)</h4>
       ${tabela(['Rede', 'Nome', 'Faixa', 'Canal', 'BSSID', 'Clientes'], d.wifi.map((w) => [`<span class="mono fraco">${esc(w.caminho)}</span>`, valor(w.ssid), valor(w.faixa), valor(w.canal), valor(w.bssid, { mono: true }), valor(w.clientes)]), SIT['nao-informado'])}
-      <p class="fraco">Para trocar nome, senha ou estado das redes, use a aba Wi-Fi.</p>`;
+      <p class="fraco">Para trocar nome, senha ou estado das redes, use a aba das redes Wi-Fi.</p>`;
     }
 
-    function diagnostico(corpo, d) {
+    // Leitura dos dados e gerência: no fim da aba Equipamento
+    function coletaHtml(d) {
       const g = d.gerencia;
-      corpo.innerHTML = `${aviso(d)}
-      <h4 class="secao">Coleta do inventário</h4>
+      return `<h4 class="secao">Leitura dos dados</h4>
       <div class="dados">
         ${dado('relogio', 'Última coleta', d.coleta.ultimaEm ? `${esc(dataHora(d.coleta.ultimaEm))} <small class="fraco">(${esc(haQuanto(d.coleta.ultimaEm))})</small>` : '<span class="fraco">Nenhuma ainda</span>')}
         ${dado('atualizar', 'Atualização pedida', d.coleta.pendente ? esc(d.coleta.pendente.texto) : '<span class="fraco">Nenhuma em andamento</span>')}
@@ -190,22 +191,20 @@
         ${dado('link', 'Connection request', valor(g.connectionRequestURL, { mono: true }), true)}
         ${dado('ligar', 'Inform periódico', valor(g.informPeriodico, { fmt: simNao }))}
       </div>` : ''}
-      <h4 class="secao">Como ler</h4>
+      <details class="inv-ajuda"><summary>Como ler estes dados</summary>
       <ul class="inv-indicios">
         <li><strong>Não informado pelo equipamento</strong>: o roteador não tem ou não disponibiliza esse dado.</li>
         <li><strong>Ainda não coletado</strong>: o ACS ainda não leu; acontece no próximo contato do roteador.</li>
         <li><strong>Lido há…</strong>: o dado tem mais tempo que o normal e pode ter mudado.</li>
         <li>Passe o mouse sobre um valor para ver o parâmetro de origem e a hora da leitura.</li>
-      </ul>`;
+      </ul></details>`;
     }
 
     return {
       abas: [
-        { id: 'inv-resumo', rotulo: 'Resumo', icone: 'roteador', desenhar: aba(resumo) },
-        { id: 'inv-internet', rotulo: 'Internet/WAN', icone: 'cabo', desenhar: aba(internet) },
+        { id: 'inv-internet', rotulo: 'Internet', icone: 'ip', desenhar: aba(internet) },
         { id: 'inv-equipamento', rotulo: 'Equipamento', icone: 'chip', desenhar: aba(equipamento) },
-        { id: 'inv-lan', rotulo: 'LAN', icone: 'aparelho', desenhar: aba(lan) },
-        { id: 'inv-diagnostico', rotulo: 'Diagnóstico', icone: 'ajuda', desenhar: aba(diagnostico) },
+        { id: 'inv-lan', rotulo: 'Rede local', icone: 'cabo', desenhar: aba(lan) },
       ],
     };
   }

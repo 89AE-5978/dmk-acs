@@ -80,11 +80,11 @@
     aoAbrir: (p) => fichaProvedor(p),
     colunas: [
       { id: 'nome', titulo: 'Provedor', largura: '26%', valor: (p) => p.nome, celula: (p) => `<div class="celula-dupla"><strong>${esc(p.nome)}</strong><small>${esc(p.id)}</small></div>` },
-      { id: 'endereco', titulo: 'Endereço do ACS', largura: '30%', valor: (p) => p.enderecoAcs, celula: (p) => `<span class="mono">${esc(p.enderecoAcs)}</span>` },
+      { id: 'endereco', titulo: 'Endereço do ACS', inteiro: true, largura: '30%', valor: (p) => p.enderecoAcs, celula: (p) => `<span class="mono">${esc(p.enderecoAcs)}</span>` },
       { id: 'total', titulo: 'Roteadores', largura: '11%', num: true, valor: (p) => p.total },
       { id: 'online', titulo: 'Online', largura: '10%', num: true, valor: (p) => p.online },
       { id: 'situacao', titulo: 'Situação', largura: '12%', opcoes: ['Ativo', 'Desativado'], valor: (p) => (p.ativo ? 'Ativo' : 'Desativado'), celula: (p) => `<span class="selo ${p.ativo ? 'ok' : 'desl'}">${p.ativo ? 'Ativo' : 'Desativado'}</span>` },
-      { id: 'atualizado', titulo: 'Alterado em', largura: '11%', valor: (p) => p.atualizadoEm, celula: (p) => `<span class="fraco">${esc(dataHora(p.atualizadoEm))}</span>` },
+      { id: 'atualizado', titulo: 'Alterado em', celular: false, largura: '11%', valor: (p) => p.atualizadoEm, celula: (p) => `<span class="fraco">${esc(dataHora(p.atualizadoEm))}</span>` },
     ],
   });
 
@@ -98,7 +98,7 @@
       { id: 'nome', titulo: 'Cliente', largura: '25%', valor: (c) => c.nome, celula: (c) => `<div class="celula-dupla"><strong>${esc(c.nome)}</strong><small>${esc(c.usuario)}</small></div>` },
       { id: 'codigo', titulo: 'Código', largura: '10%', valor: (c) => c.codigo, celula: (c) => `<span class="mono">${esc(c.codigo)}</span>` },
       { id: 'roteador', titulo: 'Roteador', largura: '18%', valor: (c) => (c.roteador ? `${c.roteador.modelo} ${c.roteador.serial}` : ''), celula: (c) => (c.roteador ? `<div class="celula-dupla"><span>${esc(c.roteador.modelo)}</span><small class="mono">${esc(c.roteador.serial)}</small></div>` : '<span class="fraco">—</span>') },
-      { id: 'ssid', titulo: 'Wi-Fi', largura: '16%', valor: (c) => c.roteador?.ssid || '', celula: (c) => esc(c.roteador?.ssid || '—') },
+      { id: 'ssid', titulo: 'Wi-Fi', largura: '16%', valor: (c) => c.roteador?.ssid || '', celula: (c) => DMK.celulaWifi(c.roteador) },
       { id: 'telefone', titulo: 'Telefone', largura: '14%', valor: (c) => c.telefone, celula: (c) => `<span class="fraco">${esc(telefoneBonito(c.telefone) || '—')}</span>` },
       { id: 'situacao', titulo: 'Situação', largura: '17%', opcoes: ['Online', 'Offline', 'Aguardando roteador', 'Desativado'], valor: situacaoAvulso, celula: seloAvulso },
     ],
@@ -135,13 +135,13 @@
     if (!r) return;
     const inv = DMK.inventario.criar({ url: `../api/central/roteadores/${encodeURIComponent(r.id)}/inventario`, rodape: () => k.rodape, tratarErro });
     const k = abrirJanela({ tamanho: 'ficha', icone: 'roteador', titulo: r.cliente || r.pppoe || r.serial, sub: `${r.fabricante || ''} ${r.modelo || ''} · ${r.online ? 'online' : 'offline'}`, abas: inv.abas, rodape: ' ' });
-    k.irPara('inv-resumo');
+    k.irPara('inv-internet');
   }
 
   function miniLista(rs, vazio) {
     if (!rs.length) return vazioHtml(vazio[0], vazio[1]);
-    return `<div class="mini-lista"><table><thead><tr><th>Cliente / PPPoE</th><th>Roteador</th><th>Wi-Fi</th><th>Situação</th></tr></thead><tbody>
-      ${rs.map((r) => `<tr class="linha-clicavel" data-roteador="${esc(r.id)}" tabindex="0" title="Ver o inventário do roteador"><td>${esc(r.cliente || r.pppoe || '—')}</td><td>${esc(r.modelo)} <span class="mono fraco">${esc(r.serial)}</span></td><td>${esc(r.ssid || '—')}</td><td><span class="selo ${r.online ? 'ok' : 'desl'}">${r.online ? 'Online' : 'Offline'}</span></td></tr>`).join('')}
+    return `<div class="mini-lista mini-cartoes"><table><thead><tr><th>Cliente / PPPoE</th><th>Roteador</th><th>Wi-Fi</th><th>Situação</th></tr></thead><tbody>
+      ${rs.map((r) => `<tr class="linha-clicavel" data-roteador="${esc(r.id)}" tabindex="0" title="Ver o inventário do roteador"><td>${esc(r.cliente || r.pppoe || '—')}</td><td data-rotulo="Roteador">${esc(r.modelo)} <span class="mono fraco">${esc(r.serial)}</span></td><td data-rotulo="Wi-Fi">${DMK.celulaWifi(r)}</td><td><span class="selo ${r.online ? 'ok' : 'desl'}">${r.online ? 'Online' : 'Offline'}</span></td></tr>`).join('')}
       </tbody></table></div>`;
   }
 
@@ -199,7 +199,7 @@
           tr.addEventListener('click', abrir);
           tr.addEventListener('keydown', (e) => { if (e.key === 'Enter') abrir(); });
         }
-      } catch (e) { corpo.innerHTML = ''; tratarErro(e); }
+      } catch (e) { if (DMK.fimDeSessao(e)) return tratarErro(e); DMK.falhaNaTela(corpo, e, () => roteadores(corpo)); }
     }
     j.irPara('dados');
   }
@@ -263,7 +263,7 @@
       j.rodape.innerHTML = '';
       corpo.innerHTML = DMK.carregandoHtml();
       let rs;
-      try { rs = await api('GET', `../api/central/avulsos/${c.codigo}/roteadores`); } catch (e) { corpo.innerHTML = ''; return tratarErro(e); }
+      try { rs = await api('GET', `../api/central/avulsos/${c.codigo}/roteadores`); } catch (e) { if (DMK.fimDeSessao(e)) return tratarErro(e); return DMK.falhaNaTela(corpo, e, () => comRoteador(corpo, desenhar)); }
       if (!rs.length) { corpo.innerHTML = vazioHtml('Aguardando o roteador', 'Configure o roteador do cliente com o endereço da aba "Como conectar". Em até 5 minutos ele aparece aqui.'); return; }
       desenhar(rs[0]);
     }
@@ -271,14 +271,14 @@
     // Redes Wi-Fi: o mesmo editor do provedor (nome, senha, habilitar/desabilitar, várias redes de uma vez)
     // + redes principais deste roteador ou regra do modelo para todos os avulsos
     function redesWifi(corpo, r) {
-      DMK.EditorRedes.desenhar(corpo, { j, r, url: `${urlRot(r)}/redes`, aba: 'redes', paraModelo: true, urlRegras: '../api/central/regras-wifi', quemMuda: 'O app do cliente muda', tratarErro });
+      DMK.EditorRedes.desenhar(corpo, { j, r, url: `${urlRot(r)}/redes`, aba: 'redes', paraModelo: true, urlRegras: '../api/central/regras-wifi', quemMuda: 'O app do cliente muda', aoEnviar: carregar, tratarErro });
     }
 
     async function roteador(corpo) {
       j.rodape.innerHTML = '';
       corpo.innerHTML = DMK.carregandoHtml();
       let rs;
-      try { rs = await api('GET', `../api/central/avulsos/${c.codigo}/roteadores`); } catch (e) { corpo.innerHTML = ''; return tratarErro(e); }
+      try { rs = await api('GET', `../api/central/avulsos/${c.codigo}/roteadores`); } catch (e) { if (DMK.fimDeSessao(e)) return tratarErro(e); return DMK.falhaNaTela(corpo, e, () => roteador(corpo)); }
       if (!rs.length) {
         corpo.innerHTML = vazioHtml('Aguardando o roteador', 'Configure o roteador do cliente com o endereço da aba "Como conectar". Em até 5 minutos ele aparece aqui.');
         return;
@@ -290,25 +290,24 @@
         <div class="dado">${ic('roteador')}<div><small>Roteador</small><strong>${esc(r.fabricante)} ${esc(r.modelo)}</strong></div></div>
         <div class="dado">${ic('etiqueta')}<div><small>Serial</small><strong class="mono">${esc(r.serial)}</strong></div></div>
         <div class="dado">${ic('ip')}<div><small>IP de internet do roteador</small><strong class="mono">${esc(r.ip || '—')}</strong></div></div>
-        <div class="dado">${ic('usuario')}<div><small>Login PPPoE</small><strong class="mono">${esc(r.pppoe || '—')}</strong></div></div></div>
-        <h4 class="secao">Trocar Wi-Fi (suporte)</h4>`;
-      corpo.querySelector('strong').textContent = r.ssid || '—';
-      const form = el('<form class="form" autocomplete="off"></form>');
-      form.append(campo({ rotulo: 'Nome do Wi-Fi', nome: 'ssid', valor: r.ssid, max: 32 }), campo({ rotulo: 'Nova senha do Wi-Fi', nome: 'senha', tipo: 'password', max: 63, placeholder: 'em branco = não muda' }));
-      form.addEventListener('submit', (e) => e.preventDefault());
-      corpo.append(form);
+        <div class="dado">${ic('usuario')}<div><small>Login PPPoE</small><strong class="mono">${esc(r.pppoe || '—')}</strong></div></div></div>`;
+      const nomes = r.ssid24 && r.ssid5 && r.ssid24 !== r.ssid5 ? `${r.ssid24} · ${r.ssid5}` : r.ssid || '—';
+      corpo.querySelector('strong').textContent = nomes;
+      corpo.querySelector('strong').title = nomes;
+      const fora = [['2,4 GHz', r.ssid24, r.ligada24], ['5 GHz', r.ssid5, r.ligada5]].filter(([, , l]) => l === false);
+      if (fora.length) {
+        const a = el(`<div class="aviso-caixa atencao">${ic('alerta')}<span></span></div>`);
+        a.querySelector('span').textContent = `${fora.map(([f, n]) => `${n || 'sem nome'} (${f})`).join(' e ')}: ${fora.length > 1 ? 'redes principais desabilitadas' : 'rede principal desabilitada'} no roteador. O cliente não enxerga ${fora.length > 1 ? 'essas redes' : 'essa rede'}. Resolva em "Trocar Wi-Fi".`;
+        corpo.append(a);
+      }
       const reiniciar = el(`<button type="button" class="btn perigo">${ic('reiniciar')}<span>Reiniciar</span></button>`);
       reiniciar.addEventListener('click', async () => {
         if (!(await confirmar({ titulo: 'Reiniciar o roteador?', texto: `A internet de ${c.nome} cai por 1 a 2 minutos.`, botao: 'Reiniciar agora', perigo: true, icone: 'reiniciar' }))) return;
         try { const x = await api('POST', `../api/central/avulsos/${c.codigo}/roteadores/${encodeURIComponent(r.id)}/reiniciar`); avisar(x.situacao === 'aplicado' ? 'Reinício enviado' : 'Na fila do roteador'); } catch (e) { tratarErro(e); }
       });
-      const enviar = el(`<button type="button" class="btn primario">${ic('enviar')}<span>Enviar para o roteador</span></button>`);
-      enviar.addEventListener('click', async () => {
-        const d = Object.fromEntries(new FormData(form));
-        botaoCarregando(enviar, true);
-        try { const x = await api('POST', `../api/central/avulsos/${c.codigo}/roteadores/${encodeURIComponent(r.id)}/wifi`, d); avisar(x.situacao === 'aplicado' ? 'Enviado e aplicado' : 'Na fila do roteador', x.situacao === 'aplicado' ? 'O roteador recebeu agora.' : 'Recebe no próximo contato, em até 5 min.'); j.fechar(); carregar(); } catch (e) { botaoCarregando(enviar, false); if (!(e.campo && erroNoCampo(form, e.campo, e.message))) tratarErro(e); }
-      });
-      j.rodape.append(reiniciar, enviar);
+      const trocar = el(`<button type="button" class="btn primario">${ic('wifi')}<span>Trocar Wi-Fi</span></button>`);
+      trocar.addEventListener('click', () => j.irPara('redes'));
+      j.rodape.append(reiniciar, trocar);
     }
 
     function dados(corpo) {

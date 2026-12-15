@@ -9,7 +9,7 @@
 # sequência de pedidos do ACS e as falhas do roteador: QUAL pedido veio logo antes de cada falha.
 # Mostra só nomes de métodos e de parâmetros (nunca valores: senha/PPPoE não aparecem) e não
 # guarda a captura em arquivo. Durante a escuta, force uma conexão do roteador (reiniciar, ou
-# "Ler dados agora" na ficha) para não depender do inform de 5 min.
+# "Atualizar dados" na ficha, aba Equipamento) para não depender do inform de 5 min.
 set -uo pipefail
 MODELO="${1:-}"; CAPTURA=0
 for arg in "${@:2}"; do case "$arg" in --captura=*) CAPTURA="${arg#*=}" ;; *) echo "Opção desconhecida: $arg" >&2; exit 1 ;; esac; done
@@ -77,7 +77,7 @@ journalctl -u dmk-acs-cwmp --since "7 days ago" --no-pager 2>/dev/null | grep -F
 [ "$CAPTURA" -gt 0 ] 2>/dev/null || { echo; echo "(sem escuta: use --captura=SEGUNDOS para ver qual pedido gera a falha)"; exit 0; }
 command -v tcpdump >/dev/null || { echo "Sem tcpdump nesta VPS: a escuta não roda (instalar é alteração; decida antes)." >&2; exit 1; }
 titulo "Escutando a porta $PORTA_CWMP por $CAPTURA s (só ${MODELO}; nomes de métodos e parâmetros, sem valores)"
-echo "  >>> AGORA: no painel, abra a ficha do ${MODELO} e clique em \"Ler dados agora\" (ou reinicie o roteador)."
+echo "  >>> AGORA: no painel, abra a ficha do ${MODELO} e clique em \"Atualizar dados\" (aba Equipamento) (ou reinicie o roteador)."
 echo "  >>> Aguarde: a escuta mostra o andamento a cada minuto e termina sozinha com a linha \"(fim da escuta: ...)\"."
 timeout "$CAPTURA" tcpdump -i any -U -s 0 -w - "tcp port $PORTA_CWMP" 2>/dev/null | MODELO="$MODELO" PORTA="$PORTA_CWMP" TOTAL="$CAPTURA" node -e '
 // Lê pcap da entrada (Ethernet, Linux "any" SLL/SLL2), remonta cada sentido de cada conexão TCP e
@@ -159,6 +159,6 @@ process.stdin.on("end", () => {
   const meus = [...porIp.values()].filter((m) => m.modelo === MODELO).length;
   console.log(`\n(fim da escuta: ${fluxos.size} conexões, ${envelopes} mensagens TR-069, ${meus} roteador(es) ${MODELO} vistos; outros modelos: ${[...outros].join(", ") || "nenhum"})`);
   if (!fluxos.size) console.log("Nenhuma conexão na porta: confira se o tcpdump tem acesso à interface e se a porta CWMP é essa.");
-  else if (!meus) console.log(`Nenhum Inform do ${MODELO} na escuta: force uma conexão dele (reiniciar ou "Ler dados agora") e rode de novo.`);
+  else if (!meus) console.log(`Nenhum Inform do ${MODELO} na escuta: force uma conexão dele (reiniciar ou "Atualizar dados") e rode de novo.`);
 });
 '
