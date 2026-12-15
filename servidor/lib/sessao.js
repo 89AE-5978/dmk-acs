@@ -51,7 +51,21 @@ function criarSessoes(segredo, { duracaoHoras = 12 } = {}) {
     return token;
   }
 
+  const hash = (token) => crypto.createHash('sha256').update(String(token)).digest('hex');
+  let guardada = null;   // { hash, sessao, aoUsar }
+
+  /** Sessão para sobreviver a um reinício do painel (atualização): só o hash do cookie. */
+  function exportar(token) { const s = sessoes.get(token); return s ? { hash: hash(token), sessao: s } : null; }
+  /** Depois do reinício: vale uma vez, para o mesmo cookie e com os mesmos prazos. */
+  function aceitarGuardada(g, aoUsar = () => {}) {
+    guardada = g && typeof g.hash === 'string' && g.sessao && g.sessao.papel === 'central' && g.sessao.expira > Date.now() ? { hash: g.hash, sessao: g.sessao, aoUsar } : null;
+  }
+
   function obter(token) {
+    if (guardada && token && !sessoes.has(token) && hash(token) === guardada.hash) {
+      const g = guardada; guardada = null;
+      sessoes.set(token, g.sessao); g.aoUsar();
+    }
     const s = token && sessoes.get(token);
     if (!s) return null;
     const agora = Date.now();
@@ -83,7 +97,7 @@ function criarSessoes(segredo, { duracaoHoras = 12 } = {}) {
     return a.length === b.length && crypto.timingSafeEqual(a, b);
   }
 
-  return { gerarTicket, lerTicket, criar, obter, encerrar: (t) => sessoes.delete(t), encerrarOnde, trocarSegredo, segredoConfere };
+  return { gerarTicket, lerTicket, criar, obter, exportar, aceitarGuardada, encerrar: (t) => sessoes.delete(t), encerrarOnde, trocarSegredo, segredoConfere };
 }
 
 module.exports = { criarSessoes };

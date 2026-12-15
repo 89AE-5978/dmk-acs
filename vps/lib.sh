@@ -2,7 +2,7 @@
 # DMK ACS - funções comuns do instalador, atualizador e removedor (VPS Linux).
 #
 # Regra de organização: TUDO do módulo fica em /opt/dmk-acs. Fora dela o módulo só cria:
-#   - /etc/systemd/system/dmk-acs-*.service e dmk-acs.target (serviços do sistema);
+#   - /etc/systemd/system/dmk-acs-*.service, dmk-acs-atualizar.path e dmk-acs.target (serviços do sistema);
 #   - o usuário de sistema "dmkacs" (sem login), dono dos processos;
 #   - regras do firewall (ufw) para as portas públicas, se o ufw estiver ativo;
 #   - com --dominio: o site $NGINX/sites-available/dmk-acs.conf (+ link) e o certificado HTTPS dele.
@@ -24,6 +24,8 @@ DADOS="$RAIZ/dados"             # provedores, segredo de integração, banco do 
 CONFIG="$RAIZ/config"           # acs.env (portas e segredos)
 BACKUPS="$RAIZ/backups"         # UM backup só, regravado a cada atualização
 INSTALACAO="$RAIZ/instalacao.json"
+ATUALIZACAO="$RAIZ/atualizacao" # andamento da atualização pedida no painel (só root grava; o painel lê)
+PEDIDO="$DADOS/pedido-atualizacao"   # o painel cria este arquivo para pedir a atualização (vps/executar-pedido.sh)
 
 # Portas padrão (troque com --porta-cwmp=... etc. na instalação)
 PORTA_CWMP=7547; PORTA_FS=7567                  # públicas: roteadores chegam aqui
@@ -86,6 +88,65 @@ esperar_porta() {
 }
 
 saude_painel() { curl -fsS --max-time 5 "http://127.0.0.1:$PORTA_PAINEL/saude" 2>/dev/null; }
+
+# ------------------------------------------------------------------ atualização pedida no painel
+# O painel roda sem root e continua assim: ele só cria o arquivo $PEDIDO. Quem atualiza é a unidade
+# dmk-acs-atualizar (root), fora dos serviços do painel, então reiniciar o painel não a derruba.
+
+# gravar_estado [--novo] chave=valor...  -> $ATUALIZACAO/estado.json (troca atômica)
+gravar_estado() {
+  local novo=0; [ "${1:-}" != --novo ] || { novo=1; shift; }
+  node -e '
+    const fs = require("fs"); const [arq, novo, ...pares] = process.argv.slice(1);
+    let e = {}; if (novo !== "1") { try { e = JSON.parse(fs.readFileSync(arq, "utf8")); } catch { /* começa vazio */ } }
+    for (const p of pares) { const i = p.indexOf("="); e[p.slice(0, i)] = p.slice(i + 1, i + 301); }
+    e.atualizadoEm = new Date().toISOString();
+    fs.writeFileSync(arq + ".tmp", JSON.stringify(e) + "\n", { mode: 0o644 }); fs.renameSync(arq + ".tmp", arq);
+  ' -- "$ATUALIZACAO/estado.json" "$novo" "$@"
+}
+# Passo em que a atualização está: só interessa (e só grava) quando quem pediu foi o painel
+etapa() { [ "${DMK_ACS_PELO_PAINEL:-0}" != 1 ] || gravar_estado "etapa=$1" || true; }
+
+# Cria e liga as unidades que atendem o pedido do painel. O arquivo "pronto" diz ao painel que funciona.
+ativar_executor() {
+  local node_bin; node_bin="$(readlink -f "$(command -v node)")"
+  mkdir -p "$ATUALIZACAO"; chmod 755 "$ATUALIZACAO"
+  cat > "$SYSTEMD/dmk-acs-atualizar.service" <<EOF
+# DMK ACS - atualização pedida no painel: sempre a versão oficial, sem opções vindas da web
+[Unit]
+Description=DMK ACS - atualização pedida no painel
+
+[Service]
+Type=oneshot
+Environment=HOME=/root DMK_ACS_RAIZ=$RAIZ DMK_ACS_SYSTEMD=$SYSTEMD
+Environment=PATH=$(dirname "$node_bin"):/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+ExecStart=/usr/bin/env bash $CODIGO/vps/executar-pedido.sh
+TimeoutStartSec=1800
+EOF
+  cat > "$SYSTEMD/dmk-acs-atualizar.path" <<EOF
+# DMK ACS - percebe o pedido de atualização feito no painel
+[Unit]
+Description=DMK ACS - pedido de atualização do painel
+PartOf=dmk-acs.target
+
+[Path]
+PathExists=$PEDIDO
+
+[Install]
+WantedBy=dmk-acs.target
+EOF
+  rm -f "$ATUALIZACAO/pronto"
+  systemctl daemon-reload && systemctl enable dmk-acs-atualizar.path >/dev/null 2>&1 \
+    && systemctl restart dmk-acs-atualizar.path && echo 1 > "$ATUALIZACAO/pronto" && chmod 644 "$ATUALIZACAO/pronto"
+}
+
+# Tira as unidades (versão antiga, que não tem a atualização pelo painel)
+remover_executor() {
+  systemctl disable --now dmk-acs-atualizar.path >/dev/null 2>&1 || true
+  rm -f "$SYSTEMD/dmk-acs-atualizar.path" "$SYSTEMD/dmk-acs-atualizar.service"
+  rm -rf "$ATUALIZACAO"
+  systemctl daemon-reload
+}
 
 # Escreve as unidades do systemd (idempotente: o atualizador chama de novo)
 escrever_servicos() {
@@ -165,6 +226,8 @@ ExecStart=$node_bin $APP/servidor/servidor.js
 WantedBy=dmk-acs.target
 EOF
   systemctl daemon-reload
+  # Sem isso o painel funciona igual; só o botão "Atualizar agora" fica indisponível
+  ativar_executor || aviso "Não consegui ligar a atualização pelo painel (systemctl status dmk-acs-atualizar.path). Pelo terminal continua igual."
 }
 
 # Escreve instalacao.json (versão, portas, data) - lido pelo atualizador e pelo removedor

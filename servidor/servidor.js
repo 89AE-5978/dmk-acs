@@ -24,6 +24,7 @@
  *   DMK_ACS_DADOS (<raiz>/dados)  DMK_ACS_MODO ('producao' | 'simulacao')  DMK_ACS_ONLINE_MIN (11)
  *   DMK_ACS_MOLDURA (origens que podem embutir o painel; padrão 'self')
  *   DMK_ACS_PROXY=1 (atrás do nginx: confia no X-Real-IP / X-Forwarded-* vindos de 127.0.0.1)
+ *   DMK_ACS_ORIGEM (de onde ler a versão oficial; padrão: main do GitHub. Só consulta: não muda o que é instalado)
  *   DMK_ACS_ENDERECO_AVULSOS (endereço base do ACS para clientes avulsos, ex. http://acs.dmk.com.br:7547)
  */
 const http = require('node:http');
@@ -38,6 +39,7 @@ const seg = require('./lib/seguranca');
 const scripts = require('./lib/scripts-genieacs');
 const inventarioGenie = require('./lib/inventario-genieacs');
 const { criarRedesWifi } = require('./lib/redes-wifi');
+const { criarAtualizacao } = require('./lib/atualizacao');
 
 const RAIZ = path.resolve(__dirname, '..');
 const VERSAO = (() => { try { return fs.readFileSync(path.join(RAIZ, 'VERSION'), 'utf8').trim(); } catch { return '0.0.0'; } })();
@@ -51,6 +53,7 @@ const CFG = {
   moldura: process.env.DMK_ACS_MOLDURA || "'self'",
   proxy: process.env.DMK_ACS_PROXY === '1',
   enderecoAvulsos: process.env.DMK_ACS_ENDERECO_AVULSOS || '',
+  origem: process.env.DMK_ACS_ORIGEM || 'https://raw.githubusercontent.com/89AE-5978/dmk-acs/main',
 };
 const PUBLICO = path.join(__dirname, 'publico');
 fs.mkdirSync(CFG.dados, { recursive: true });
@@ -73,6 +76,9 @@ const contas = criarContas(CFG.dados);
 const guarda = seg.criarGuarda(CFG.dados);
 const sessoes = criarSessoes(lerSegredo());
 const redesWifi = criarRedesWifi({ nbi, dados: CFG.dados, log });
+// Andamento da atualização: pasta ao lado de dados/ (na VPS, /opt/dmk-acs/atualizacao), gravada só pelo root
+const atualizacao = criarAtualizacao({ dados: CFG.dados, pasta: path.join(path.dirname(CFG.dados), 'atualizacao'), versao: VERSAO, origem: CFG.origem, log });
+sessoes.aceitarGuardada(atualizacao.sessaoGuardada(), atualizacao.esquecerSessao);
 
 // Primeiro acesso: enquanto não existe admin, só quem tem este código (no servidor) cria o primeiro.
 // Impede que um estranho que ache o painel na internet crie a conta antes de você.
@@ -477,7 +483,7 @@ const ctx = {
   rota, enviar, arquivo, lerCorpo, ipDe, cookie, definirCookie, exigirSessao, lerSegredo, codigoPrimeiroAcesso,
   roteadoresDaChave, roteadorDaChave, validarWifi, trocarWifi, comPrincipais, marcarPrincipais, reiniciar, lerAgora, paraTela, lerClientes, gravarClientes, PROJECAO,
   lerVinculos, gravarVinculos, macNormal, valor,
-  validarCanal, trocarCanal, lerAparelhos, canalAtual, redesWifi,
+  validarCanal, trocarCanal, lerAparelhos, canalAtual, redesWifi, atualizacao,
   enderecoAvulso, chaveAvulso, chaveProvedor,
 };
 

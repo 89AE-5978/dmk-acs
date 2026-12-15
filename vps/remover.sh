@@ -38,7 +38,7 @@ diz titulo "DMK ACS - remoção completa"
 if [ "$CONFIRMADO" -eq 0 ]; then
   cat <<EOF
   Vai ser removido:
-    - serviços: $(ls "$SYSTEMD" 2>/dev/null | grep -E '^dmk-acs(-.*)?\.(service|target)$' | tr '\n' ' ')
+    - serviços: $(ls "$SYSTEMD" 2>/dev/null | grep -E '^dmk-acs(-.*)?\.(service|path|target)$' | tr '\n' ' ')
     - pasta:    $RAIZ  (painel, GenieACS, MongoDB, provedores e o banco do ACS)
     - usuário:  $USUARIO
     - firewall: regras liberadas pelo módulo
@@ -53,6 +53,8 @@ fi
 
 # 1) Para os serviços (o banco fecha certinho antes do backup)
 if command -v systemctl >/dev/null; then
+  systemctl disable --now dmk-acs-atualizar.path >/dev/null 2>&1 || true   # antes: não aceita mais pedido do painel
+  systemctl stop dmk-acs-atualizar.service >/dev/null 2>&1 || true
   systemctl disable --now dmk-acs.target >/dev/null 2>&1 || true
   for s in "${SERVICOS[@]}"; do systemctl disable --now "dmk-acs-$s.service" >/dev/null 2>&1 || true; done
 fi
@@ -86,7 +88,7 @@ fi
 
 # 4) Arquivos de serviço
 removidos=0
-for f in "$SYSTEMD"/dmk-acs.target "$SYSTEMD"/dmk-acs-*.service; do
+for f in "$SYSTEMD"/dmk-acs.target "$SYSTEMD"/dmk-acs-*.service "$SYSTEMD"/dmk-acs-*.path; do
   [ -e "$f" ] || continue
   rm -f "$f"; removidos=$((removidos + 1))
 done
