@@ -17,8 +17,12 @@ cd laboratorio
 npm install            # GenieACS 1.2.16 + mongodb-memory-server (na 1ª vez baixa o MongoDB 7.0 oficial, ~600 MB, para o cache do usuário)
 node iniciar.js        # sobe tudo; Ctrl+C para tudo
 node verificar.js      # em outro terminal: aperta pelo painel os botões da ficha de cada roteador + API do Prisma
+node testar-marcas.js  # em outro terminal: configuração do roteador por marca (ler, validar, aplicar, lote) e relatório em docs/
 ```
 
+- `LAB_DESLOCAMENTO=200 node iniciar.js`: soma 200 a todas as portas (outro laboratório já no ar no computador).
+  Use o mesmo valor no `testar-marcas.js`.
+- `testar-marcas.js` cria o admin do laboratório no primeiro acesso e guarda a conta em `dados/admin-lab.json` (fora do git).
 - `LAB_SEM_REGRAS=1 node iniciar.js`: roteadores sem as manias do firmware (aceitam tudo que o padrão TR-069 permite).
 - Logs em `laboratorio/dados/` (`genieacs-cwmp.log`, `genieacs-cwmp-debug.yaml` com todo o XML da conversa, `painel.log`).
 - As portas 7580/7590 já estavam ocupadas nesta máquina (WSL); por isso o painel do laboratório usa 17580.
@@ -31,6 +35,10 @@ node verificar.js      # em outro terminal: aperta pelo painel os botões da fic
 | Intelbras W4-300F 1.33.19 | starnet (`starnet.carlos`) | TR-098, só 2,4 GHz, PPPoE no `WANConnectionDevice.2` | recusa `GetParameterNames` de caminho vazio com **9003 Invalid arguments**; recusa senha de Wi-Fi fraca (9007) |
 | Huawei EG8145V5 | starnet (`starnet.joao`) | TR-098, 2,4 + 5 GHz com o mesmo nome + rede de visitante | padrão (modelo que já funcionava) |
 | Genérico TR-181 | exemplo (`exemplo.ana`) | `Device.`, 2 rádios | padrão (modelo que já funcionava) |
+| TP-Link EC220-G5 | starnet (`starnet.pedro`) | TR-098 | marca "não testada": a configuração pelo painel fica bloqueada |
+
+Desde a 1.11.0 os perfis têm também usuário/senha da tela, acesso remoto e rede local (IP e DHCP), e recusam
+DHCP fora da rede e senha da tela com menos de 8 caracteres (9007).
 
 O comportamento do W4-300F é **hipótese** montada a partir dos sintomas do campo (online, sem login PPPoE,
 "recusou o comando: Invalid arguments") e precisa ser confirmado no equipamento real (roteiro abaixo).

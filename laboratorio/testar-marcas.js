@@ -1,0 +1,245 @@
+'use strict';
+/**
+ * Testa, marca por marca, a configuração do roteador pelo painel (Central) com o laboratório no ar
+ * (node iniciar.js) e gera um relatório por marca em docs/marcas-config/ + o resumo
+ * docs/MARCAS-CONFIGURACAO.md.
+ *
+ *   node testar-marcas.js          (LAB_DESLOCAMENTO=100 se o laboratório subiu com portas deslocadas)
+ *
+ * Usa uma conta de administrador SÓ do laboratório (criada na 1ª vez pelo primeiro acesso, com segredo
+ * do autenticador guardado em laboratorio/dados/admin-lab.json, que não vai para o git). Dados fictícios.
+ */
+const fs = require('node:fs');
+const path = require('node:path');
+const crypto = require('node:crypto');
+const seg = require('../servidor/lib/seguranca');
+const { MAPA } = require('../servidor/lib/mapa-marcas');
+const { CAMPOS } = require('../servidor/lib/config-roteador');
+
+const PAINEL = `http://127.0.0.1:${17580 + (Number(process.env.LAB_DESLOCAMENTO) || 0)}`;
+const DADOS = path.join(__dirname, 'dados');
+const DOCS = path.join(__dirname, '..', 'docs');
+const VERSAO = fs.readFileSync(path.join(__dirname, '..', 'VERSION'), 'utf8').trim();
+const HOJE = new Date().toISOString().slice(0, 10);
+const esperar = (ms) => new Promise((r) => setTimeout(r, ms));
+const ROT = Object.fromEntries(CAMPOS.map((c) => [c.id, c.rotulo]));
+
+let ck = '';
+async function pedir(metodo, caminho, corpo) {
+  const r = await fetch(PAINEL + caminho, { method: metodo, redirect: 'manual', headers: { ...(corpo ? { 'Content-Type': 'application/json' } : {}), ...(ck ? { Cookie: ck } : {}) }, body: corpo ? JSON.stringify(corpo) : undefined });
+  const sc = r.headers.get('set-cookie'); if (sc) ck = sc.split(';')[0];
+  let json = null; try { json = await r.json(); } catch { /* sem json */ }
+  return { status: r.status, json };
+}
+
+// Código do autenticador: cada um vale uma vez; usa o passo atual ou o seguinte (tolerância de 1)
+let segredo = '', ultimo = -1;
+async function codigo() {
+  for (;;) {
+    const p = seg.passoAtual();
+    const c = Math.max(p, ultimo + 1);
+    if (c <= p + 1) {
+      ultimo = c;
+      // guarda o passo usado: a próxima rodada não repete um código que o painel já aceitou
+      try { const a = path.join(DADOS, 'admin-lab.json'); const conta = JSON.parse(fs.readFileSync(a, 'utf8')); conta.ultimo = c; fs.writeFileSync(a, JSON.stringify(conta), { mode: 0o600 }); } catch { /* conta ainda não gravada */ }
+      return seg.codigoTotp(segredo, c);
+    }
+    await esperar(2000);
+  }
+}
+
+async function entrarComoAdmin() {
+  const arq = path.join(DADOS, 'admin-lab.json');
+  let conta = null;
+  try { conta = JSON.parse(fs.readFileSync(arq, 'utf8')); } catch { /* cria abaixo */ }
+  const estado = (await pedir('GET', '/api/acesso/estado')).json;
+  if (!estado.temAdmin) {
+    const senha = `Lab#${crypto.randomBytes(6).toString('base64url')}9a`;
+    const cod = fs.readFileSync(path.join(DADOS, 'painel', 'primeiro-acesso.txt'), 'utf8').trim();
+    const r = await pedir('POST', '/api/acesso/primeiro/iniciar', { codigo: cod, usuario: 'laboratorio', senha, confirmar: senha });
+    if (r.status !== 200) throw new Error(`primeiro acesso: ${r.json && r.json.erro}`);
+    segredo = r.json.segredo;
+    const f = await pedir('POST', '/api/acesso/primeiro/concluir', { token: r.json.token, codigo: await codigo() });
+    if (f.status !== 200) throw new Error(`primeiro acesso: ${f.json && f.json.erro}`);
+    conta = { usuario: 'laboratorio', senha, segredo };
+    fs.writeFileSync(arq, JSON.stringify(conta), { mode: 0o600 });
+  }
+  if (!conta) throw new Error('O painel do laboratório já tem administrador, mas falta laboratorio/dados/admin-lab.json. Apague laboratorio/dados/painel e suba o laboratório de novo.');
+  segredo = conta.segredo;
+  ultimo = Math.max(ultimo, Number(conta.ultimo) || -1);
+  const a = await pedir('POST', '/api/acesso/entrar', { usuario: conta.usuario, senha: conta.senha });
+  const b = await pedir('POST', '/api/acesso/autenticador', { desafio: a.json.desafio, codigo: await codigo() });
+  if (b.status !== 200) throw new Error(`entrada do admin: ${b.json && b.json.erro}`);
+}
+
+/** Próximo IP da rede local (3º octeto + 1) e faixa do DHCP na mesma /24. */
+function novaRede(ip) {
+  const p = ip.split('.').map(Number);
+  p[2] = (p[2] + 1) % 250;
+  const b = p.slice(0, 3).join('.');
+  return { lanIp: `${b}.1`, lanMascara: '255.255.255.0', dhcpInicio: `${b}.10`, dhcpFim: `${b}.150` };
+}
+
+(async () => {
+  await entrarComoAdmin();
+  const resultados = {};   // mapaId -> { roteador, passos: [[ok, texto]] }
+  const marcas = (await pedir('GET', '/api/central/marcas')).json;
+  const URL_R = (p, id) => `/api/central/provedores/${p}/roteadores/${encodeURIComponent(id)}/config`;
+
+  for (const prov of ['starnet', 'exemplo']) {
+    const rs = (await pedir('GET', `/api/central/provedores/${prov}/roteadores`)).json;
+    for (const r of rs) {
+      let d = (await pedir('GET', URL_R(prov, r.id))).json;
+      const chave = d.mapa ? d.mapa.id : `fora-${r.fabricante}-${r.modelo}`.toLowerCase().replace(/[^a-z0-9]+/g, '-');
+      const res = resultados[chave] = { roteador: `${r.fabricante} ${r.modelo} (${r.serial}, provedor ${prov})`, passos: [] };
+      const passo = (ok, texto) => { res.passos.push([ok, texto]); console.log(`${ok ? 'ok ' : 'FALHA'} ${r.modelo}: ${texto}`); };
+      if (!d.mapa || !d.mapa.liberado) {
+        const x = await pedir('POST', URL_R(prov, r.id), { valores: { remotoLigado: false }, previa: true });
+        passo(x.status === 409, `alteração bloqueada (${x.status}): ${x.json && x.json.erro}`);
+        continue;
+      }
+      // Lê os campos do mapa no roteador
+      const l = await pedir('POST', `${URL_R(prov, r.id)}/ler`);
+      passo(l.status === 200, `ler do roteador: ${l.json && (l.json.situacao || l.json.erro)}${l.json && l.json.faltam && l.json.faltam.length ? ` (não tem: ${l.json.faltam.join(', ')})` : ''}`);
+      for (let i = 0; i < 10 && l.json && l.json.campos && l.json.campos.some((c) => c.mapeado && !c.informado); i++) { await esperar(1000); d = (await pedir('GET', URL_R(prov, r.id))).json; }
+      d = (await pedir('GET', URL_R(prov, r.id))).json;
+      const c = Object.fromEntries(d.campos.map((x) => [x.id, x]));
+      const faltando = d.campos.filter((x) => x.mapeado && !x.informado).map((x) => x.id);
+      passo(!faltando.length, faltando.length ? `campos do mapa que o roteador não informou: ${faltando.join(', ')}` : `todos os campos do mapa informados (${d.campos.filter((x) => x.mapeado).map((x) => x.id).join(', ')})`);
+      // Validações do painel (nada vai ao roteador)
+      if (c.acessoSenha.mapeado) {
+        const x = await pedir('POST', URL_R(prov, r.id), { valores: { acessoSenha: 'fraca123' }, previa: true });
+        passo(x.status === 400 && x.json.campo === 'acessoSenha', `senha fraca recusada pelo painel: ${x.json && x.json.erro}`);
+      }
+      if (c.dhcpInicio.mapeado && c.lanIp.valor) {
+        const x = await pedir('POST', URL_R(prov, r.id), { valores: { dhcpInicio: '172.31.0.10' }, previa: true });
+        passo(x.status === 400, `DHCP fora da rede local recusado pelo painel: ${x.json && x.json.erro}`);
+      }
+      if (c.remotoLigado.mapeado && !c.acessoSenha.mapeado) {
+        const x = await pedir('POST', URL_R(prov, r.id), { valores: { remotoLigado: true }, confirmarRemoto: true, previa: true });
+        passo(x.status === 400, `ligar acesso remoto sem campo de senha no mapa: recusado (${x.json && x.json.erro})`);
+      }
+      // A mudança de verdade: tudo o que o modelo tem, num comando só
+      const v = {};
+      if (c.acessoUsuario.gravavel) v.acessoUsuario = 'suporte.lab';
+      if (c.acessoSenha.gravavel) v.acessoSenha = `Lab#Tela-${crypto.randomBytes(3).toString('hex')}`;
+      if (c.remotoLigado.gravavel && c.acessoSenha.gravavel) v.remotoLigado = true;
+      if (c.remotoPorta.gravavel) v.remotoPorta = c.remotoPorta.valor === 8443 ? 8444 : 8443;
+      if (c.remotoOrigem.gravavel) v.remotoOrigem = '200.10.20.0/24';
+      if (c.lanIp.gravavel && c.lanIp.valor) Object.assign(v, novaRede(c.lanIp.valor));
+      if (!c.lanMascara.gravavel) delete v.lanMascara;
+      const flags = { confirmarLan: true, confirmarRemoto: true };
+      const pv = await pedir('POST', URL_R(prov, r.id), { valores: v, ...flags, previa: true });
+      passo(pv.status === 200, `prévia: ${pv.status === 200 ? pv.json.previa.map((x) => x.campo).join(', ') : pv.json && pv.json.erro}`);
+      if (pv.status !== 200) continue;
+      const ap = await pedir('POST', URL_R(prov, r.id), { valores: v, ...flags, codigo: await codigo() });
+      const cmd = ap.json && ap.json.comando;
+      passo(ap.status === 200 && cmd.estado === 'confirmada', `aplicar ${Object.keys(v).join(', ')}: ${cmd ? `${cmd.rotulo}${cmd.mensagem ? ` (${cmd.mensagem})` : ''}` : ap.json && ap.json.erro}`);
+      if (ap.status === 200) {
+        const depois = Object.fromEntries(ap.json.campos.map((x) => [x.id, x.valor]));
+        const conferir = Object.entries(v).filter(([k]) => k !== 'acessoSenha');
+        const errados = conferir.filter(([k, x]) => depois[k] !== (k === 'remotoOrigem' ? '200.10.20.0-200.10.20.255' : x));
+        passo(!errados.length, errados.length ? `leitura depois não confere: ${errados.map(([k]) => `${k}=${depois[k]}`).join(', ')}` : 'leitura depois confere com o pedido (a senha não volta na leitura, como manda o TR-069)');
+        passo(!JSON.stringify(ap.json).includes(v.acessoSenha || '###'), 'senha não aparece na resposta do painel');
+      }
+      // Desligar o acesso remoto de novo (com a senha forte já gravada, não pede senha outra vez)
+      if (v.remotoLigado) {
+        const x = await pedir('POST', URL_R(prov, r.id), { valores: { remotoLigado: false }, codigo: await codigo() });
+        passo(x.status === 200 && x.json.comando.estado === 'confirmada', `desligar acesso remoto: ${x.json && (x.json.comando ? x.json.comando.rotulo : x.json.erro)}`);
+      }
+    }
+  }
+
+  // ---------------------------------------------------------------- lote (padrão do provedor starnet)
+  const lote = [];
+  const PAD = '/api/central/provedores/starnet/padroes';
+  const existentes = (await pedir('GET', PAD)).json;
+  for (const p of existentes.filter((x) => x.nome === 'Laboratório: rede local')) await pedir('DELETE', `${PAD}/${p.id}`, { codigo: await codigo() });
+  const pad = await pedir('POST', PAD, { nome: 'Laboratório: rede local', valores: { lanIp: '192.168.77.1', lanMascara: '255.255.255.0', dhcpInicio: '192.168.77.10', dhcpFim: '192.168.77.100' }, codigo: await codigo() });
+  lote.push([pad.status === 201, `padrão "rede local 192.168.77.1/24" criado: ${pad.status}`]);
+  const rsSt = (await pedir('GET', '/api/central/provedores/starnet/roteadores')).json;
+  const idDe = (modelo) => (rsSt.find((x) => x.modelo === modelo) || {}).id;
+  async function rodar(modelos, esperado) {
+    const ids = modelos.map(idDe);
+    const ver = await pedir('POST', `${PAD}/${pad.json.id}/verificar`, { roteadores: ids });
+    if (!Array.isArray(ver.json)) { lote.push([false, `pré-verificação ${modelos.join(' → ')}: ${ver.status} ${ver.json && ver.json.erro}`]); return; }
+    lote.push([true, `pré-verificação ${modelos.join(' → ')}: ${ver.json.map((x, i) => `${modelos[i]} ${x.pronto ? 'pronto' : `não (${x.mensagem})`}`).join('; ')}`]);
+    const a = await pedir('POST', `${PAD}/${pad.json.id}/aplicar`, { roteadores: ids, confirmarLan: true, codigo: await codigo() });
+    if (a.status !== 202) { lote.push([false, `lote não começou: ${a.json && a.json.erro}`]); return; }
+    let l = a.json;
+    for (let i = 0; i < 120 && l.estado === 'andamento'; i++) { await esperar(1000); l = (await pedir('GET', `/api/central/provedores/starnet/lotes/${a.json.id}`)).json; }
+    const estados = l.itens.map((x) => x.estado);
+    lote.push([JSON.stringify(estados) === JSON.stringify(esperado), `lote ${modelos.join(' → ')}: ${l.estado}; ${l.itens.map((x, i) => `${modelos[i]} ${x.rotulo}`).join(', ')}${l.mensagem ? ` — ${l.mensagem}` : ''}`]);
+  }
+  await rodar(['H199A', 'EG8145V5', 'W4-300F'], ['confirmada', 'confirmada', 'confirmada']);
+  await rodar(['H199A', 'EC220-G5', 'EG8145V5'], ['sem-mudanca', 'erro', 'nao-enviado']);
+  for (const [ok, t] of lote) console.log(`${ok ? 'ok ' : 'FALHA'} lote: ${t}`);
+
+  // ---------------------------------------------------------------- relatórios
+  const pasta = path.join(DOCS, 'marcas-config');
+  fs.mkdirSync(pasta, { recursive: true });
+  const linhasResumo = [];
+  for (const m of MAPA) {
+    const sit = marcas.find((x) => x.id === m.id);
+    const r = resultados[m.id];
+    const ok = r ? r.passos.every(([o]) => o) : null;
+    const tabela = CAMPOS.map((c) => {
+      const cam = m.caminhos[c.id];
+      const txt = !cam ? 'não mapeado' : typeof cam === 'string' ? `\`${cam}\`` : `de \`${cam.inicio}\` até \`${cam.fim}\``;
+      return `| ${c.rotulo} | ${txt} |`;
+    }).join('\n');
+    const passos = r ? r.passos.map(([o, t]) => `- ${o ? 'OK' : '**FALHA**'}: ${t}`).join('\n') : '- Não há roteador simulado deste modelo no laboratório.';
+    fs.writeFileSync(path.join(pasta, `${m.id}.md`), `# ${m.marca} ${m.modelo} (${m.dados})
+
+Relatório do teste da configuração pelo painel, gerado por \`laboratorio/testar-marcas.js\` em ${HOJE}
+(DMK ACS ${VERSAO}, GenieACS 1.2.16 real do laboratório, roteador **simulado**, dados fictícios).
+
+- **Situação no mapa:** ${sit.rotuloSituacao}${sit.liberado ? '' : ' (alteração bloqueada no painel)'}
+- **Resultado no laboratório:** ${ok === null ? 'sem teste (não há perfil no simulador)' : ok ? 'tudo certo' : 'com falhas (ver abaixo)'}
+- **Roteador testado:** ${r ? r.roteador : '—'}
+
+## Onde fica cada campo neste modelo
+
+| Campo | Caminho TR-069 |
+|---|---|
+${tabela}
+
+## O que foi testado
+
+${passos}
+
+## Observações
+
+${(m.notas || []).map((n) => `- ${n}`).join('\n') || '- Nenhuma.'}
+
+## Antes de usar em roteador real
+
+1. Conferir os caminhos acima no equipamento real (\`bash vps/diagnostico-roteador.sh ${m.modelo}\` como root, só leitura).
+2. Com o "sim" do responsável, aplicar em **um** roteador de teste pela Central (aba Configurar) e conferir na tela do roteador.
+3. Só então marcar "Testada em roteador real" na seção Marcas da Central.
+`);
+    linhasResumo.push(`| ${m.marca} ${m.modelo} | ${m.dados} | ${sit.rotuloSituacao} | ${CAMPOS.filter((c) => m.caminhos[c.id]).length} de ${CAMPOS.length} | ${ok === null ? 'sem teste' : ok ? 'OK' : 'falhas'} | [relatório](marcas-config/${m.id}.md) |`);
+  }
+  const fora = Object.entries(resultados).filter(([k]) => !MAPA.some((m) => m.id === k));
+  fs.writeFileSync(path.join(DOCS, 'MARCAS-CONFIGURACAO.md'), `# Configuração do roteador por marca e modelo
+
+Gerado por \`laboratorio/testar-marcas.js\` em ${HOJE} (DMK ACS ${VERSAO}). Roteadores **simulados**
+(\`laboratorio/cpe/perfis.js\`), GenieACS real do laboratório, dados fictícios. Um relatório por marca em
+\`docs/marcas-config/\`.
+
+"Testada no simulador" prova que o painel lê, valida, envia e confere pela leitura usando os caminhos do
+mapa. **Não prova** que o firmware real usa esses nomes: os caminhos de fabricante (X_HW_*, X_ZTE-COM_*) são
+hipóteses a confirmar no equipamento real antes de marcar "Testada em roteador real".
+
+| Marca e modelo | Dados | Situação | Campos no mapa | Laboratório | Detalhes |
+|---|---|---|---|---|---|
+${linhasResumo.join('\n')}
+
+## Lote (padrão do provedor)
+
+${lote.map(([o, t]) => `- ${o ? 'OK' : '**FALHA**'}: ${t}`).join('\n')}
+${fora.length ? `\n## Roteadores fora do mapa\n\n${fora.map(([, r]) => `- ${r.roteador}: ${r.passos.map(([o, t]) => `${o ? 'OK' : 'FALHA'} ${t}`).join('; ')}`).join('\n')}\n` : ''}`);
+  const falhas = [...Object.values(resultados).flatMap((r) => r.passos), ...lote].filter(([o]) => !o).length;
+  console.log(`\nRelatórios em docs/marcas-config/ e docs/MARCAS-CONFIGURACAO.md. ${falhas ? `${falhas} FALHA(S).` : 'Tudo OK.'}`);
+  process.exit(falhas ? 1 : 0);
+})().catch((e) => { console.error(e); process.exit(1); });

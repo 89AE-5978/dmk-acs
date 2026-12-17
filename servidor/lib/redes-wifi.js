@@ -465,4 +465,6 @@ function criarRedesWifi({ nbi, dados, log = () => {} }) {
   return { lerRedes, atualizar, alterar, comandos, principais, marcacao, gravarPrincipais, removerPrincipais, lerTodasPrincipais, listarRegras, removerRegra, gravarRegraDoRoteador, ESTADOS };
 }
 
-module.exports = { criarRedesWifi, redesDoDocumento, planejar, planejarPrincipais, validarPrincipais, nomesPrincipais, faixaDosDados, modeloDe, PROJECAO_REDES, CAMINHO_VALIDO, ESTADOS };
+module.exports = { criarRedesWifi, redesDoDocumento, planejar, planejarPrincipais, validarPrincipais, nomesPrincipais, faixaDosDados, modeloDe, PROJECAO_REDES, CAMINHO_VALIDO, ESTADOS, Erro400,
+  // leitura do documento do GenieACS (reaproveitada pela configuração do roteador)
+  no, valorDe, booleano, existe, gravavel };

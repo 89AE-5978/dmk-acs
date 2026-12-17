@@ -739,9 +739,9 @@ html[data-theme="dark"] a.btn.primario { color: #062018; }
 
   /* Barra: menu, pesquisa e botões, cada um na sua linha */
   .barra { flex-wrap: wrap; }
-  .barra .secoes { flex: 1 0 100%; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); overflow: visible; }
-  .barra .secoes .secao-btn { flex-direction: column; justify-content: center; gap: 2px; height: 46px; padding: 0 2px; }
-  .barra .secoes .secao-btn span { display: block; max-width: 100%; font-size: 10.5px; overflow: hidden; text-overflow: ellipsis; }
+  .barra .secoes { flex: 1 0 100%; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); overflow: visible; }
+  .barra .secoes .secao-btn { flex-direction: column; justify-content: center; gap: 2px; min-height: 46px; height: auto; padding-block: 4px; padding: 0 2px; }
+  .barra .secoes .secao-btn span { display: block; max-width: 100%; font-size: 10.5px; line-height: 1.15; white-space: normal; text-align: center; overflow-wrap: anywhere; }
   .barra .fixos { flex: 1 0 100%; min-width: 0; }
   .barra .rolam { flex: 1 0 100%; overflow: visible; }
   .barra .rolam > .btn:not(.ico) { flex: 1 1 0; min-width: 0; padding: 0 8px; margin-left: 0 !important; font-size: 13px; }
@@ -812,3 +812,57 @@ html[data-theme="dark"] a.btn.primario { color: #062018; }
 .at-passos li.feito .i { color: var(--ok); }
 .at-ponto { width: 8px; height: 8px; border-radius: 50%; background: var(--linha-forte); }
 .modal:has(.at-passos) .modal-rodape:empty { display: none; }
+
+/* ================================================================ configuração do roteador (Central) */
+.cfg-aba { display: flex; flex-direction: column; gap: 12px; }
+.cfg-topo { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-width: 0; }
+.cfg-modelo { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.cfg-modelo strong, .cfg-modelo small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cfg-topo > .selo { flex: none; }
+.cfg-aba > .aviso-caixa { margin: 0; }
+.cfg-grupos { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; align-items: start; }
+.cfg-grupo { border: 1px solid var(--linha); border-radius: var(--raio); padding: 12px; min-width: 0; }
+.cfg-grupo h4.secao { display: flex; align-items: center; gap: 6px; margin: 0 0 10px; }
+.cfg-grupo h4.secao .i { color: var(--marca); }
+.cfg-form { grid-template-columns: minmax(0, 1fr); }
+.cfg-form .rotulo small.ajuda { white-space: normal; overflow-wrap: anywhere; }
+.cfg-form .opcoes-estado button:disabled { opacity: .45; cursor: default; }
+.cfg-nota { display: flex; align-items: center; gap: 6px; margin: 0; }
+.cfg-nota .i { color: var(--marca); }
+.cfg-aba .comandos-wifi h4.secao { margin-top: 0; }
+.modal.cfg-janela .modal-corpo { display: flex; flex-direction: column; gap: 12px; }
+.modal.cfg-janela .modal-corpo > * { flex: none; }
+.modal.cfg-janela .modal-corpo > div:not([class]) { display: flex; flex-direction: column; gap: 12px; }
+.cfg-padroes { list-style: none; margin: 12px 0 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.cfg-padroes li { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border: 1px solid var(--linha); border-radius: var(--raio); min-width: 0; }
+.cfg-padrao-txt { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.cfg-padrao-txt strong, .cfg-padrao-txt small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cfg-padrao-botoes { flex: none; display: flex; gap: 6px; }
+.cfg-lote-barra { display: flex; gap: 8px; align-items: center; min-width: 0; }
+.cfg-lote-barra .busca { flex: 1; }
+.cfg-lote-barra > .btn { flex: none; }
+.cfg-lote-lista { max-height: none; }
+.cfg-lote-lista td.cfg-col-marca, .cfg-lote-lista th.cfg-col-marca { width: 40px; text-align: center; }
+.cfg-lote-lista input[type="checkbox"] { width: 18px; height: 18px; accent-color: var(--marca); cursor: pointer; }
+.cfg-lote-resumo { margin: 0; }
+.cfg-lote-itens { margin-top: 4px; }
+.cfg-marcas .mini-lista { margin-top: 10px; }
+.cfg-marcas td.cfg-campos { max-width: 320px; white-space: normal; overflow: visible; text-overflow: clip; }
+.cfg-marcas .celula-dupla small { white-space: normal; overflow: visible; text-overflow: clip; }
+.cfg-marcas td { padding-top: 8px; padding-bottom: 8px; height: auto; vertical-align: middle; }
+.cfg-marcas td:first-child { min-width: 260px; }
+.cfg-marcas td.cfg-col-acao { width: 1%; text-align: right; }
+@media (max-width: 1000px) { .cfg-grupos { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 720px) {
+  .cfg-grupos { grid-template-columns: minmax(0, 1fr); }
+  .cfg-padroes li { flex-direction: column; align-items: stretch; }
+  .cfg-padrao-botoes > .btn { flex: 1 1 0; justify-content: center; }
+  .cfg-lote-barra { flex-wrap: wrap; }
+  .cfg-lote-barra .busca { flex: 1 0 100%; }
+  .cfg-lote-barra > .btn { flex: 1 1 0; justify-content: center; }
+  .cfg-lote-lista tr { grid-template-columns: 32px minmax(0, 1fr) minmax(0, 1fr) !important; }
+  .cfg-lote-lista td.cfg-col-marca { grid-row: span 2; width: auto; align-self: center; }
+  .mini-cartoes.cfg-lote-lista table td:first-child { grid-column: auto; }
+  .cfg-marcas td.cfg-campos { max-width: none; white-space: normal; grid-column: 1 / -1; }
+  .cfg-marcas td.cfg-col-acao { text-align: left; width: auto; }
+}

@@ -29,6 +29,7 @@ module.exports = function rotasCentral(ctx) {
     contas.alterarAdmin(conta.usuario, (a) => { a.totpUltimoPasso = passo; });
     return conta;
   }
+  ctx.exigirConfirmacao = exigirConfirmacao;   // também para a configuração dos roteadores (rotas/config.js)
 
   // ---------------------------------------------------------------- resumo (KPIs + listas)
   rota('GET', '/api/central/resumo', async (req, res) => {

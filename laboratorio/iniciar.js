@@ -9,6 +9,7 @@
  *
  *   cd laboratorio && npm install && node iniciar.js
  *   LAB_SEM_REGRAS=1   roteadores sem as manias do firmware (aceitam tudo que o padrão permite)
+ *   LAB_DESLOCAMENTO=100  soma 100 a todas as portas (outro laboratório já no ar nesta máquina)
  */
 const path = require('node:path');
 const fs = require('node:fs');
@@ -19,7 +20,8 @@ const perfis = require('./cpe/perfis');
 
 const AQUI = __dirname;
 const DADOS = path.join(AQUI, 'dados');
-const PORTAS = { mongo: 27217, cwmp: 7547, nbi: 7557, fs: 7567, ui: 7570, painel: 17580, lab: 17590 };
+const DESLOCA = Number(process.env.LAB_DESLOCAMENTO) || 0;
+const PORTAS = Object.fromEntries(Object.entries({ mongo: 27217, cwmp: 7547, nbi: 7557, fs: 7567, ui: 7570, painel: 17580, lab: 17590 }).map(([k, v]) => [k, v + DESLOCA]));
 const filhos = [];
 
 function log(m) { console.log(`${new Date().toISOString().slice(11, 19)} [lab] ${m}`); }
@@ -88,7 +90,7 @@ function iniciarProcesso(nome, arquivo, env) {
   const B = { Authorization: `Bearer ${segredo}` };
   await pedir('PUT', `${painel}/api/integracao/provedores/starnet`, { nome: 'Starnet Fibra (fictício)', enderecoAcs: `http://127.0.0.1:${PORTAS.cwmp}/starnet` }, B);
   await pedir('PUT', `${painel}/api/integracao/provedores/exemplo`, { nome: 'Provedor Exemplo (fictício)', enderecoAcs: `http://127.0.0.1:${PORTAS.cwmp}/exemplo` }, B);
-  await pedir('PUT', `${painel}/api/integracao/provedores/starnet/clientes`, { clientes: { 'starnet.carlos': 'CARLOS ALBERTO TESTE', 'starnet.joao': 'JOÃO DA SILVA TESTE', 'starnet.maria': 'MARIA DE SOUZA TESTE' } }, B);
+  await pedir('PUT', `${painel}/api/integracao/provedores/starnet/clientes`, { clientes: { 'starnet.carlos': 'CARLOS ALBERTO TESTE', 'starnet.joao': 'JOÃO DA SILVA TESTE', 'starnet.maria': 'MARIA DE SOUZA TESTE', 'starnet.pedro': 'PEDRO ALVES TESTE' } }, B);
   await pedir('PUT', `${painel}/api/integracao/provedores/exemplo/clientes`, { clientes: { 'exemplo.ana': 'ANA PAULA TESTE', 'exemplo.bia': 'BEATRIZ LIMA TESTE' } }, B);
 
   // 5) Roteadores simulados
@@ -100,8 +102,10 @@ function iniciarProcesso(nome, arquivo, env) {
     [perfis.tr181({ acs: acs('exemplo') }), 17003],
     [perfis.zteH199a({ acs: acs('starnet') }), 17004],
     [perfis.tr181Completo({ acs: acs('exemplo') }), 17005],
+    [perfis.tplinkEc220({ acs: acs('starnet') }), 17006],
   ];
-  const cpes = lista.map(([perfil, porta]) => {
+  const cpes = lista.map(([perfil, portaBase]) => {
+    const porta = portaBase + DESLOCA;
     if (semRegras) delete perfil.regras;
     const c = new Cpe(perfil, { acs: perfil.acs, portaCr: porta, intervaloMaxS: 60 });
     c.on('log', (l) => { if (l.tipo !== 'rpc') log(`${perfil.deviceId.ProductClass}: ${l.texto}`); });
