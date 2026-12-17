@@ -1,17 +1,21 @@
-/* DMK ACS - configuração do roteador pela Central: acesso à tela, acesso remoto e rede local; padrões do
- * provedor aplicados a um ou vários roteadores (o primeiro confere antes dos outros); mapa de marcas.
+/* DMK ACS - configuração do roteador pela Central e pelo painel do provedor (1.12.0): acesso à tela,
+ * acesso remoto e rede local; padrões do provedor aplicados a um ou vários roteadores (o primeiro confere
+ * antes dos outros); mapa de marcas (só Central); autenticador do provedor (ativação e situação).
  * Toda mudança: prévia no servidor (o que vai mudar), avisos (rede local, acesso remoto) e código do
- * app autenticador. Senha nunca aparece: o campo de senha fica sempre vazio ("em branco = manter"). */
+ * app autenticador (do admin na Central, do provedor no painel dele). Senha nunca aparece: o campo de
+ * senha fica sempre vazio ("em branco = manter"). */
 'use strict';
 (() => {
-  const { el, esc, ic, avisar, api, campo, erroNoCampo, botaoCarregando, carregandoHtml, vazioHtml, falhaNaTela, fimDeSessao, dataHora, haQuanto, confirmar, abrirJanela, seletor } = window.DMK;
+  const { el, esc, ic, avisar, api, campo, erroNoCampo, botaoCarregando, carregandoHtml, vazioHtml, falhaNaTela, fimDeSessao, dataHora, haQuanto, confirmar, abrirJanela, seletor, copiar } = window.DMK;
   const SELO = { criada: 'espera', aguardando: 'espera', enviada: 'espera', enviando: 'espera', pendente: 'inv-neutro', confirmada: 'ok', erro: 'desl', 'nao-enviado': 'inv-neutro', 'sem-mudanca': 'ok' };
   const SELO_MAPA = { 'nao-testada': 'desl', simulador: 'espera', real: 'ok' };
   const ROTULOS = {
     acessoUsuario: 'Usuário da tela', acessoSenha: 'Senha da tela', remotoLigado: 'Acesso remoto', remotoPorta: 'Porta remota',
     remotoOrigem: 'Origem liberada', lanIp: 'IP da rede local', lanMascara: 'Máscara', dhcpInicio: 'DHCP início', dhcpFim: 'DHCP fim',
+    pppoeUsuario: 'Login PPPoE', pppoeSenha: 'Senha PPPoE', dnsLan: 'DNS', ntpServidor: 'Servidor de hora', fuso: 'Fuso',
   };
-  const GRUPOS = { acesso: ['Acesso à tela do roteador', 'cadeado'], remoto: ['Acesso remoto', 'ip'], lan: ['Rede local e DHCP', 'roteador'] };
+  const GRUPOS = { acesso: ['Acesso à tela do roteador', 'cadeado'], remoto: ['Acesso remoto', 'ip'], lan: ['Rede local e DHCP', 'roteador'], wan: ['Internet (PPPoE)', 'link'], servicos: ['DNS e hora', 'relogio'] };
+  const SECRETOS = ['senha', 'senhaPppoe'];
   const DICAS = {
     acessoUsuario: 'Quem entra na tela do roteador.',
     acessoSenha: 'Forte: 10+ caracteres, 3 tipos (maiúsculas, minúsculas, números, símbolos). Em branco = manter.',
@@ -19,6 +23,11 @@
     remotoOrigem: 'IP, rede (/24) ou faixa (a-b). Vazio = qualquer origem.',
     lanIp: 'Mudar derruba os aparelhos do cliente até renovarem.',
     lanMascara: 'Ex.: 255.255.255.0',
+    pppoeUsuario: 'Errado = cliente sem internet e roteador sem falar com o ACS.',
+    pppoeSenha: 'A do cadastro do cliente. Em branco = manter.',
+    dnsLan: 'Um ou dois IPs. Ex.: 8.8.8.8,1.1.1.1',
+    ntpServidor: 'Ex.: a.st1.ntp.br',
+    fuso: 'Ex.: -03:00 (Brasília)',
   };
   // Os mesmos campos do servidor (lib/config-roteador.js), para o formulário dos padrões
   const CATALOGO = [
@@ -26,6 +35,8 @@
     ['remotoLigado', 'remoto', 'Acesso remoto', 'booleano'], ['remotoPorta', 'remoto', 'Porta do acesso remoto', 'porta'], ['remotoOrigem', 'remoto', 'Origem liberada', 'origem'],
     ['lanIp', 'lan', 'IP do roteador na rede local', 'ipv4'], ['lanMascara', 'lan', 'Máscara da rede local', 'mascara'],
     ['dhcpInicio', 'lan', 'DHCP: primeiro endereço', 'ipv4'], ['dhcpFim', 'lan', 'DHCP: último endereço', 'ipv4'],
+    // PPPoE é de cada cliente: fora dos padrões
+    ['dnsLan', 'servicos', 'DNS entregue aos aparelhos', 'dns'], ['ntpServidor', 'servicos', 'Servidor de hora (NTP)', 'host'], ['fuso', 'servicos', 'Fuso horário', 'fuso'],
   ].map(([id, grupo, rotulo, tipo]) => ({ id, grupo, rotulo, tipo }));
   const tratarPadrao = (e) => avisar('Não deu certo', e.message, 'erro');
   const textoValor = (id, v) => (v === null || v === undefined || v === '' ? (id === 'remotoOrigem' ? 'qualquer' : '—') : v === true ? 'ligado' : v === false ? 'desligado' : String(v));
@@ -46,7 +57,7 @@
       form.addEventListener('submit', (e) => e.preventDefault());
       for (const c of doGrupo) {
         const pode = padrao || (c.mapeado && c.gravavel);
-        const atual = padrao ? '' : !c.mapeado ? 'Este modelo não tem esse campo no mapa.' : !c.informado ? 'Ainda não lido: use "Ler do roteador".' : !c.gravavel ? `Somente leitura · atual: ${textoValor(c.id, c.valor)}` : c.tipo === 'senha' ? DICAS.acessoSenha : `Atual: ${textoValor(c.id, c.valor)}`;
+        const atual = padrao ? '' : !c.mapeado ? 'Este modelo não tem esse campo no mapa.' : !c.informado ? 'Ainda não lido: use "Ler do roteador".' : !c.gravavel ? `Somente leitura · atual: ${textoValor(c.id, c.valor)}` : SECRETOS.includes(c.tipo) ? DICAS[c.id] : `Atual: ${textoValor(c.id, c.valor)}${DICAS[c.id] && ['pppoeUsuario', 'dnsLan', 'fuso'].includes(c.id) ? ` · ${DICAS[c.id]}` : ''}`;
         if (c.tipo === 'booleano') {
           const r = el(`<div class="rotulo inteiro" data-campo="${c.id}"><span></span><div class="opcoes-estado" role="radiogroup"></div><small class="ajuda"></small></div>`);
           r.querySelector('span').textContent = c.rotulo;
@@ -64,12 +75,13 @@
           form.append(r);
           continue;
         }
-        const ehSenha = c.tipo === 'senha';
-        const f = campo({ rotulo: c.rotulo, nome: c.id, tipo: ehSenha ? 'password' : 'text', max: ehSenha ? 32 : 40, placeholder: padrao ? (ehSenha ? 'em branco = sem senha no padrão' : 'em branco = não mexer') : (pode ? (ehSenha ? 'manter a atual' : textoValor(c.id, c.valor)) : ''), ajuda: padrao ? (DICAS[c.id] || '') : atual });
+        const ehSenha = SECRETOS.includes(c.tipo);
+        const f = campo({ rotulo: c.rotulo, nome: c.id, tipo: ehSenha ? 'password' : 'text', max: c.tipo === 'senha' ? 32 : ehSenha || c.tipo === 'pppoe' ? 64 : 40, placeholder: padrao ? (ehSenha ? 'em branco = sem senha no padrão' : 'em branco = não mexer') : (pode ? (ehSenha ? 'manter a atual' : textoValor(c.id, c.valor)) : ''), ajuda: padrao ? (DICAS[c.id] || '') : atual });
         const inp = f.querySelector('input');
         inp.readOnly = !pode;
         if (['remotoPorta'].includes(c.id)) inp.inputMode = 'numeric';
         if (['lanIp', 'lanMascara', 'dhcpInicio', 'dhcpFim'].includes(c.id)) inp.inputMode = 'decimal';
+        if (['pppoeUsuario', 'ntpServidor', 'dnsLan'].includes(c.id)) { inp.autocapitalize = 'off'; inp.spellcheck = false; }
         if (ehSenha) {
           const olho = el(`<button type="button" class="btn ico" title="Mostrar senha">${ic('olho')}</button>`);
           const linha = el('<div class="com-botao"></div>');
@@ -77,7 +89,7 @@
           olho.addEventListener('click', () => { inp.type = inp.type === 'password' ? 'text' : 'password'; });
           inp.autocomplete = 'new-password';
         }
-        if (c.id === 'remotoOrigem' || ehSenha) f.classList.add('inteiro');
+        if (c.id === 'remotoOrigem' || c.tipo === 'senha') f.classList.add('inteiro');
         form.append(f);
       }
       raiz.append(bloco);
@@ -88,7 +100,7 @@
         if (c.tipo === 'booleano') { if (estados[c.id]) v[c.id] = estados[c.id] === 'ligar'; continue; }
         const i = raiz.querySelector(`[name="${c.id}"]`);
         if (!i || i.readOnly) continue;
-        const t = c.tipo === 'senha' ? i.value : i.value.trim();
+        const t = SECRETOS.includes(c.tipo) ? i.value : i.value.trim();
         if (t !== '') v[c.id] = c.tipo === 'porta' ? Number(t) : t;
       }
       return v;
@@ -118,6 +130,10 @@
       if (!(await confirmar({ titulo: 'Mudar o IP da rede local?', texto: `${lote ? 'Em cada roteador, os' : 'Os'} aparelhos do cliente perdem a conexão até renovarem o endereço (ou reiniciarem). Quem abre a tela do roteador pelo IP antigo precisa usar o novo.`, botao: 'Entendi, mudar', perigo: true }))) return null;
       r.confirmarLan = true;
     }
+    if (v.pppoeUsuario || v.pppoeSenha) {
+      if (!(await confirmar({ titulo: 'Mudar o PPPoE?', texto: 'A internet do cliente cai na hora. Com login ou senha errados, o roteador fica sem internet e sem falar com o ACS: só volta com alguém no local. Confira com o cadastro do cliente.', botao: 'Entendi, mudar', perigo: true }))) return null;
+      r.confirmarWan = true;
+    }
     if (v.remotoLigado === true) {
       if (!(await confirmar({ titulo: 'Ligar o acesso remoto?', texto: 'A tela do roteador fica exposta na internet. Use senha forte e, quando o modelo permitir, libere só a origem do provedor.', botao: 'Entendi, ligar', perigo: true }))) return null;
       r.confirmarRemoto = true;
@@ -125,10 +141,11 @@
     return r;
   }
 
-  const listaMudancas = (m) => m.map((x) => (x.campo === 'acessoSenha' ? `${ROTULOS[x.campo]}: nova (não aparece)` : `${ROTULOS[x.campo]}: ${textoValor(x.campo, x.de)} → ${textoValor(x.campo, x.para)}`));
+  const listaMudancas = (m) => m.map((x) => (!('para' in x) ? `${ROTULOS[x.campo]}: nova (não aparece)` : `${ROTULOS[x.campo]}: ${textoValor(x.campo, x.de)} → ${textoValor(x.campo, x.para)}`));
 
   // ------------------------------------------------------------ aba "Configurar" (um roteador)
-  function abaConfigurar(corpo, j, { url, pedirCodigo, tratarErro = tratarPadrao }) {
+  function abaConfigurar(corpo, j, { url, pedirCodigo, tratarErro = tratarPadrao, lado = 'central' }) {
+    const provedor = lado === 'provedor';
     j.rodape.innerHTML = '';
     corpo.innerHTML = carregandoHtml('Lendo a configuração do roteador…');
     let temporizador = null;
@@ -145,16 +162,18 @@
       corpo.classList.add('cfg-aba');
       const m = d.mapa;
       const topo = el(`<div class="cfg-topo"><div class="cfg-modelo"><strong></strong><small class="fraco"></small></div><span class="selo"></span></div>`);
-      topo.querySelector('strong').textContent = `${d.roteador.fabricante} ${d.roteador.produto}`;
-      topo.querySelector('small').textContent = `${d.roteador.dadosModelo || 'modelo de dados não informado'}${m ? ` · mapa ${m.marca} ${m.modelo}` : ''}`;
+      const nomeModelo = d.roteador.nomeModelo && d.roteador.nomeModelo !== d.roteador.produto ? d.roteador.nomeModelo : d.roteador.produto;
+      topo.querySelector('strong').textContent = `${d.roteador.fabricante} ${nomeModelo}`;
+      topo.querySelector('small').textContent = [d.roteador.dadosModelo || 'modelo de dados não informado', d.roteador.hardware ? `hardware ${d.roteador.hardware}` : '', m ? `mapa ${m.marca} ${m.modelo}` : ''].filter(Boolean).join(' · ');
       const selo = topo.querySelector('.selo');
       selo.className = `selo ${m ? SELO_MAPA[m.situacao] : 'desl'}`;
       selo.textContent = m ? m.rotuloSituacao : 'Fora do mapa';
       corpo.append(topo);
       if (!m || !m.liberado) {
-        corpo.append(el(`<div class="aviso-caixa atencao">${ic('alerta')}<span>${!m ? 'Este modelo ainda não está no mapa de marcas: o painel não sabe onde fica cada campo nele. Alteração bloqueada.' : `${esc(m.marca)} ${esc(m.modelo)} ainda não foi testado: alteração bloqueada. Teste no laboratório e marque a situação em "Marcas".`}</span></div>`));
+        const fim = provedor ? ' Fale com a DMK para incluir e testar este modelo.' : '';
+        corpo.append(el(`<div class="aviso-caixa atencao">${ic('alerta')}<span>${!m ? `Este modelo ainda não está no mapa de marcas: o painel não sabe onde fica cada campo nele. Alteração bloqueada.${fim}` : `${esc(m.marca)} ${esc(m.modelo)} ainda não foi testado: alteração bloqueada.${provedor ? fim : ' Teste no laboratório e marque a situação em "Marcas".'}`}</span></div>`));
       } else if (m.situacao === 'simulador') {
-        corpo.append(el(`<div class="aviso-caixa">${ic('alerta')}<span>Testado só no simulador. Antes de usar em vários clientes, teste em um roteador real e marque "Testada em roteador real" em Marcas.</span></div>`));
+        corpo.append(el(`<div class="aviso-caixa">${ic('alerta')}<span>${provedor ? 'Testado só no simulador. Aplique primeiro em um roteador de teste e confira na tela dele antes de usar em vários clientes.' : 'Testado só no simulador. Antes de usar em vários clientes, teste em um roteador real e marque "Testada em roteador real" em Marcas.'}</span></div>`));
       }
       const form = formulario(d.campos.filter((c) => c.mapeado || m));
       if (!m || !m.liberado) form.el.querySelectorAll('input').forEach((i) => { i.readOnly = true; });
@@ -213,8 +232,7 @@
   }
 
   // ------------------------------------------------------------ aba "Padrões" do provedor
-  function abaPadroes(corpo, j, { provedor, pedirCodigo, tratarErro = tratarPadrao, campos = CATALOGO }) {
-    const base = `../api/central/provedores/${provedor.id}`;
+  function abaPadroes(corpo, j, { provedor, pedirCodigo, tratarErro = tratarPadrao, campos = CATALOGO, base = `../api/central/provedores/${provedor.id}` }) {
     j.rodape.innerHTML = '';
     corpo.innerHTML = carregandoHtml();
     async function carregar() {
@@ -420,5 +438,223 @@
     }
   }
 
-  window.DMK.ConfigRoteador = { abaConfigurar, abaPadroes, secaoMarcas, formulario };
+  // ------------------------------------------------------------ autenticador do provedor (1.12.0)
+  /** Janela do código de 6 dígitos. acao(codigo, janela) pode lançar erro com campo "codigo". */
+  function janelaCodigo({ titulo, texto, botao, rotulo = 'Código do app autenticador', acao, tratarErro = tratarPadrao }) {
+    const j = abrirJanela({ icone: 'cadeado', titulo, tamanho: 'pequeno', corpo: '<div></div>', rodape: ' ' });
+    const form = el('<form class="form" autocomplete="off"></form>');
+    const c = campo({ rotulo, nome: 'codigo', max: 6, placeholder: '000000', inteiro: true, ajuda: texto });
+    const inp = c.querySelector('input'); inp.inputMode = 'numeric'; inp.classList.add('codigo-6'); inp.autocomplete = 'one-time-code';
+    form.append(c);
+    j.corpo.firstChild.append(form);
+    j.rodape.innerHTML = '';
+    const ok = el(`<button type="button" class="btn primario">${ic('ok')}<span></span></button>`);
+    ok.querySelector('span').textContent = botao;
+    ok.addEventListener('click', async () => {
+      botaoCarregando(ok, true);
+      try { await acao(inp.value, j); } catch (e) { botaoCarregando(ok, false); if (!(e.campo && erroNoCampo(form, e.campo, e.message))) tratarErro(e, j); }
+    });
+    form.addEventListener('submit', (e) => { e.preventDefault(); ok.click(); });
+    j.rodape.append(ok);
+    inp.focus();
+    return j;
+  }
+
+  /**
+   * Painel do provedor: ativa o autenticador do provedor em 2 passos (código de ativação da DMK -> QR ->
+   * 1º código do app). aoAtivar() é chamado depois de ligado.
+   */
+  function abrirAtivacao({ estado = null, tratarErro = tratarPadrao, aoAtivar = () => {} } = {}) {
+    const j = abrirJanela({ icone: 'cadeado', titulo: 'Ativar o autenticador do provedor', sub: 'Uma vez só. Depois, cada mudança nos roteadores pede o código do app.', tamanho: 'medio', corpo: '<div></div>', rodape: ' ' });
+    const caixa = j.corpo.firstChild;
+    function passo1() {
+      caixa.innerHTML = '';
+      j.rodape.innerHTML = '';
+      caixa.append(el(`<div class="aviso-caixa">${ic('cadeado')}<span>Para mudar a configuração dos roteadores pelo painel, o provedor usa um app autenticador (Google Authenticator, Authy ou outro). Peça à DMK o <strong>código de ativação</strong> (vale 24 horas e serve uma vez só).${estado && estado.ativacaoPendente ? ` Há um código válido até ${esc(dataHora(estado.ativacaoExpira))}.` : ''}</span></div>`));
+      const form = el('<form class="form" autocomplete="off"></form>');
+      const c = campo({ rotulo: 'Código de ativação', nome: 'ativacao', max: 14, placeholder: 'XXXX-XXXX-XXXX', inteiro: true });
+      const inp = c.querySelector('input'); inp.autocapitalize = 'characters'; inp.spellcheck = false; inp.classList.add('mono');
+      form.append(c);
+      caixa.append(form);
+      const ok = el(`<button type="button" class="btn primario">${ic('ok')}<span>Continuar</span></button>`);
+      ok.addEventListener('click', async () => {
+        botaoCarregando(ok, true);
+        try { passo2(await api('POST', '../api/provedor/autenticador/iniciar', { ativacao: inp.value })); } catch (e) { botaoCarregando(ok, false); if (!(e.campo && erroNoCampo(form, e.campo, e.message))) tratarErro(e); }
+      });
+      form.addEventListener('submit', (e) => { e.preventDefault(); ok.click(); });
+      j.rodape.append(ok);
+      inp.focus();
+    }
+    function passo2({ token, segredo, qr }) {
+      caixa.innerHTML = '';
+      j.rodape.innerHTML = '';
+      const caixaQr = el(`<div class="qr-caixa"><img alt="QR Code do app autenticador"><div><small class="fraco">No app, toque em "+" e escaneie. Ou digite esta chave:</small>
+        <div class="codigo"><code></code><button type="button" class="fantasma" aria-label="Copiar chave">${ic('copiar')}</button></div>
+        <small class="fraco">Mais de uma pessoa pode escanear agora, cada uma no seu celular.</small></div></div>`);
+      caixaQr.querySelector('img').src = qr;
+      caixaQr.querySelector('code').textContent = segredo.replace(/(.{4})/g, '$1 ').trim();
+      caixaQr.querySelector('button').addEventListener('click', () => copiar(segredo));
+      const form = el('<form class="form" autocomplete="off"></form>');
+      const c = campo({ rotulo: 'Código de 6 dígitos do app', nome: 'codigo', max: 6, placeholder: '000000', inteiro: true });
+      const inp = c.querySelector('input'); inp.inputMode = 'numeric'; inp.classList.add('codigo-6'); inp.autocomplete = 'one-time-code';
+      form.append(c);
+      caixa.append(caixaQr, form);
+      const ok = el(`<button type="button" class="btn primario">${ic('ok')}<span>Ativar</span></button>`);
+      ok.addEventListener('click', async () => {
+        botaoCarregando(ok, true);
+        try {
+          await api('POST', '../api/provedor/autenticador/concluir', { token, codigo: inp.value });
+          j.fechar(); avisar('Autenticador ativado', 'A partir de agora, cada mudança pede o código do app.'); aoAtivar();
+        } catch (e) {
+          botaoCarregando(ok, false);
+          if (e.campo === 'token' || e.campo === 'ativacao') { avisar('Comece de novo', e.message, 'erro'); passo1(); } else if (!(e.campo && erroNoCampo(form, e.campo, e.message))) tratarErro(e);
+        }
+      });
+      form.addEventListener('submit', (e) => { e.preventDefault(); ok.click(); });
+      j.rodape.append(ok);
+      inp.focus();
+    }
+    passo1();
+    return j;
+  }
+
+  /** Painel do provedor: pedirCodigo que usa o autenticador do provedor (e abre a ativação se faltar). */
+  function pedirCodigoProvedor({ tratarErro = tratarPadrao } = {}) {
+    return async function pedir(titulo, texto, botao, acao) {
+      let est;
+      try { est = await api('GET', '../api/provedor/autenticador'); } catch (e) { return tratarErro(e); }
+      if (!est.ativo) return abrirAtivacao({ estado: est, tratarErro, aoAtivar: () => pedir(titulo, texto, botao, acao) });
+      janelaCodigo({
+        titulo, texto, botao, rotulo: 'Código do autenticador do provedor', acao,
+        tratarErro: (e, j) => { if (e.semAutenticador) { j.fechar(); return abrirAtivacao({ tratarErro, aoAtivar: () => pedir(titulo, texto, botao, acao) }); } tratarErro(e); },
+      });
+    };
+  }
+
+  function dadosAutenticador(est) {
+    const itens = [
+      ['cadeado', 'Autenticador do provedor', est.ativo ? 'ativo' : 'não ativado'],
+      ...(est.ativo ? [['relogio', 'Ativado em', `${dataHora(est.ativoEm)}${est.ativadoPor ? ` · ${est.ativadoPor}` : ''}`]] : []),
+      ...(est.ativacaoPendente ? [['etiqueta', 'Código de ativação', `válido até ${dataHora(est.ativacaoExpira)}${est.ativacaoPor ? ` · gerado por ${est.ativacaoPor}` : ''}`]] : []),
+      ...(est.bloqueadoAte ? [['alerta', 'Confirmação bloqueada', `até ${dataHora(est.bloqueadoAte)} (códigos errados)`]] : []),
+    ];
+    const d = el('<div class="dados"></div>');
+    for (const [i, r, v] of itens) {
+      const x = el(`<div class="dado">${ic(i)}<div><small></small><strong></strong></div></div>`);
+      x.querySelector('small').textContent = r; x.querySelector('strong').textContent = v;
+      d.append(x);
+    }
+    return d;
+  }
+
+  /** Painel do provedor: situação do autenticador, ativar e desligar. */
+  function abaAutenticadorProvedor(corpo, j, { tratarErro = tratarPadrao } = {}) {
+    j.rodape.innerHTML = '';
+    corpo.innerHTML = carregandoHtml();
+    async function carregar() {
+      let est;
+      try { est = await api('GET', '../api/provedor/autenticador'); } catch (e) { if (fimDeSessao(e)) return tratarErro(e); return falhaNaTela(corpo, e, carregar); }
+      if (!corpo.isConnected) return;
+      corpo.innerHTML = '';
+      corpo.append(el(`<p class="fraco">Ver a configuração não pede nada. Para <strong>mudar</strong> um roteador ou um padrão, o painel pede o código do app autenticador do provedor: só quem tem o celular cadastrado muda. Cada mudança fica no registro da DMK com o nome de quem fez.</p>`), dadosAutenticador(est));
+      j.rodape.innerHTML = '';
+      if (!est.ativo) {
+        const ativar = el(`<button type="button" class="btn primario">${ic('cadeado')}<span>Ativar</span></button>`);
+        ativar.addEventListener('click', () => abrirAtivacao({ estado: est, tratarErro, aoAtivar: carregar }));
+        j.rodape.append(ativar);
+      } else {
+        const desligar = el(`<button type="button" class="btn perigo">${ic('fechar')}<span>Desligar</span></button>`);
+        desligar.addEventListener('click', () => janelaCodigo({
+          titulo: 'Desligar o autenticador', texto: 'Ninguém muda roteadores pelo painel até ativar de novo (com um código novo da DMK).', botao: 'Desligar', rotulo: 'Código do autenticador do provedor', tratarErro,
+          acao: async (codigo, k) => { await api('DELETE', '../api/provedor/autenticador', { codigo }); k.fechar(); avisar('Autenticador desligado'); carregar(); },
+        }));
+        j.rodape.append(desligar);
+      }
+    }
+    carregar();
+  }
+
+  /** Central: autenticador de um provedor (gerar código de ativação e desligar), com o autenticador do admin. */
+  function abaAutenticadorCentral(corpo, j, { provedor, pedirCodigo, tratarErro = tratarPadrao }) {
+    const url = `../api/central/provedores/${provedor.id}/autenticador`;
+    j.rodape.innerHTML = '';
+    corpo.innerHTML = carregandoHtml();
+    async function carregar() {
+      let est;
+      try { est = await api('GET', url); } catch (e) { if (fimDeSessao(e)) return tratarErro(e); return falhaNaTela(corpo, e, carregar); }
+      if (!corpo.isConnected) return;
+      corpo.innerHTML = '';
+      corpo.append(el(`<p class="fraco">Para o provedor configurar roteadores pelo painel dele, gere um <strong>código de ativação</strong> e passe ao responsável. Ele cadastra o app autenticador do provedor com esse código (vale 24 horas, uma vez só). Depois, cada mudança pelo painel do provedor pede o código desse app.</p>`), dadosAutenticador(est));
+      j.rodape.innerHTML = '';
+      if (est.ativo || est.ativacaoPendente) {
+        const desligar = el(`<button type="button" class="btn perigo">${ic('fechar')}<span>Desligar</span></button>`);
+        desligar.addEventListener('click', () => pedirCodigo('Desligar o autenticador do provedor', `${provedor.nome} deixa de configurar roteadores pelo painel dele. O código de ativação pendente também deixa de valer.`, 'Desligar', async (codigo, k) => {
+          await api('DELETE', url, { codigo }); k.fechar(); avisar('Autenticador do provedor desligado'); carregar();
+        }));
+        j.rodape.append(desligar);
+      }
+      const gerar = el(`<button type="button" class="btn primario">${ic('etiqueta')}<span>${est.ativo ? 'Novo código de ativação' : 'Gerar código de ativação'}</span></button>`);
+      gerar.addEventListener('click', () => pedirCodigo('Código de ativação do provedor', est.ativo ? 'Com o código novo, o provedor cadastra outro celular e o app antigo deixa de valer.' : 'O código aparece uma vez só. Passe ao responsável do provedor.', 'Gerar', async (codigo, k) => {
+        const x = await api('POST', `${url}/ativacao`, { codigo });
+        k.fechar();
+        mostrarAtivacao(x);
+        carregar();
+      }));
+      j.rodape.append(gerar);
+    }
+    function mostrarAtivacao(x) {
+      const k = abrirJanela({ icone: 'cadeado', titulo: 'Código de ativação', sub: `${provedor.nome} · vale até ${dataHora(x.ativacaoExpira)}, uma vez só`, tamanho: 'pequeno', corpo: '<div></div>', rodape: ' ' });
+      const b = el(`<div><div class="codigo"><code class="mono"></code><button type="button" class="fantasma" aria-label="Copiar">${ic('copiar')}</button></div>
+        <p class="fraco pequeno">Ele não aparece de novo. No painel do provedor: Configuração → Autenticador → Ativar.</p></div>`);
+      b.querySelector('code').textContent = x.codigo;
+      b.querySelector('button').addEventListener('click', () => copiar(x.codigo));
+      k.corpo.firstChild.append(b);
+      k.rodape.innerHTML = '';
+      const ok = el(`<button type="button" class="btn primario">${ic('ok')}<span>Pronto</span></button>`);
+      ok.addEventListener('click', () => k.fechar());
+      k.rodape.append(ok);
+    }
+    carregar();
+  }
+
+  // ------------------------------------------------------------ aba "Parâmetros" (Central, só leitura)
+  /** Tudo o que o roteador já informou ao ACS (senhas ocultas), com pesquisa. */
+  function abaParametros(corpo, j, { url, tratarErro = tratarPadrao }) {
+    j.rodape.innerHTML = '';
+    corpo.innerHTML = carregandoHtml('Lendo os parâmetros do roteador…');
+    const LIMITE = 400;
+    async function carregar() {
+      let d;
+      try { d = await api('GET', url); } catch (e) { if (fimDeSessao(e)) return tratarErro(e); return falhaNaTela(corpo, e, carregar); }
+      if (!corpo.isConnected) return;
+      corpo.innerHTML = '';
+      const barra = el(`<div class="cfg-lote-barra"><label class="busca">${ic('pesquisar')}<input type="search" placeholder="Pesquisar caminho ou valor (ex.: WANPPP, SSID, DNS)…" aria-label="Pesquisar parâmetro"></label><label class="marcar"><input type="checkbox"><span>Só os graváveis</span></label></div>`);
+      const resumo = el('<p class="fraco pequeno cfg-lote-resumo"></p>');
+      const tabela = el('<div class="mini-lista mini-cartoes cfg-param-lista"><table><thead><tr><th>Caminho</th><th>Valor</th><th>Gravável</th><th>Lido</th></tr></thead><tbody></tbody></table></div>');
+      corpo.append(el(`<p class="fraco">Tudo o que este roteador já informou ao ACS, para conferir. Senhas e chaves aparecem como "(oculto)". Para mudar, use as abas Configurar e Wi-Fi.</p>`), barra, resumo, tabela);
+      const busca = barra.querySelector('input[type="search"]'), soGrav = barra.querySelector('input[type="checkbox"]');
+      function linhas() {
+        const t = busca.value.trim().toLowerCase();
+        const vis = d.parametros.filter((p) => (!soGrav.checked || p.gravavel) && (!t || p.caminho.toLowerCase().includes(t) || p.valor.toLowerCase().includes(t)));
+        const tb = tabela.querySelector('tbody');
+        tb.innerHTML = '';
+        for (const p of vis.slice(0, LIMITE)) {
+          const tr = el('<tr><td class="mono cfg-param-caminho"></td><td data-rotulo="Valor" class="mono"></td><td data-rotulo="Gravável"></td><td data-rotulo="Lido" class="fraco"></td></tr>');
+          tr.children[0].textContent = p.caminho; tr.children[0].title = p.caminho;
+          tr.children[1].textContent = p.valor === '' ? '—' : p.valor; tr.children[1].title = p.tipo;
+          tr.children[2].textContent = p.gravavel ? 'sim' : 'não';
+          tr.children[3].textContent = p.lidoEm ? haQuanto(p.lidoEm) : '—';
+          tb.append(tr);
+        }
+        if (!vis.length) tb.append(el('<tr><td colspan="4" class="fraco">Nada com essa pesquisa.</td></tr>'));
+        resumo.textContent = `${d.total} parâmetros${d.cortado ? ' (lista cortada)' : ''} · ${vis.length} com o filtro${vis.length > LIMITE ? `; mostrando os ${LIMITE} primeiros: refine a pesquisa` : ''}.`;
+      }
+      busca.addEventListener('input', linhas);
+      soGrav.addEventListener('change', linhas);
+      linhas();
+    }
+    carregar();
+  }
+
+  window.DMK.ConfigRoteador = { abaConfigurar, abaPadroes, secaoMarcas, formulario, abaParametros, janelaCodigo, abrirAtivacao, pedirCodigoProvedor, abaAutenticadorProvedor, abaAutenticadorCentral };
 })();

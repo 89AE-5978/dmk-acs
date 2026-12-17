@@ -817,7 +817,8 @@ html[data-theme="dark"] a.btn.primario { color: #062018; }
 .cfg-aba { display: flex; flex-direction: column; gap: 12px; }
 .cfg-topo { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-width: 0; }
 .cfg-modelo { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
-.cfg-modelo strong, .cfg-modelo small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cfg-modelo strong { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cfg-modelo small { overflow-wrap: anywhere; }
 .cfg-topo > .selo { flex: none; }
 .cfg-aba > .aviso-caixa { margin: 0; }
 .cfg-grupos { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; align-items: start; }
@@ -846,6 +847,15 @@ html[data-theme="dark"] a.btn.primario { color: #062018; }
 .cfg-lote-lista input[type="checkbox"] { width: 18px; height: 18px; accent-color: var(--marca); cursor: pointer; }
 .cfg-lote-resumo { margin: 0; }
 .cfg-lote-itens { margin-top: 4px; }
+.cfg-lote-barra > .marcar { flex: none; white-space: nowrap; }
+/* Parâmetros do roteador (1.12.0): caminhos longos quebram em vez de cortar */
+.cfg-param-lista td { white-space: normal; overflow-wrap: anywhere; height: auto; padding-top: 6px; padding-bottom: 6px; vertical-align: top; }
+.cfg-param-lista td.cfg-param-caminho { min-width: 260px; font-size: 12.5px; }
+@media (min-width: 721px) {
+  .cfg-param-lista table { table-layout: auto; }
+  .cfg-param-lista td:nth-child(3), .cfg-param-lista td:nth-child(4),
+  .cfg-param-lista th:nth-child(3), .cfg-param-lista th:nth-child(4) { white-space: nowrap; width: 1%; }
+}
 .cfg-marcas .mini-lista { margin-top: 10px; }
 .cfg-marcas td.cfg-campos { max-width: 320px; white-space: normal; overflow: visible; text-overflow: clip; }
 .cfg-marcas .celula-dupla small { white-space: normal; overflow: visible; text-overflow: clip; }

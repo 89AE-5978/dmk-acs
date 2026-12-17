@@ -39,6 +39,9 @@ function lan98(ip, ini, fim, mascara = '255.255.255.0') {
     [`${L}.IPInterface.1.IPInterfaceIPAddress`]: S(ip, true), [`${L}.IPInterface.1.IPInterfaceSubnetMask`]: S(mascara, true),
   };
 }
+/** Hora (1.12.0): servidor NTP e fuso no formato TR-098 ("-03:00"). */
+const hora98 = () => ({ 'InternetGatewayDevice.Time.Enable': B(true, true), 'InternetGatewayDevice.Time.NTPServer1': S('pool.ntp.org', true), 'InternetGatewayDevice.Time.LocalTimeZone': S('-03:00', true) });
+const hora181 = () => ({ 'Device.Time.Enable': B(true, true), 'Device.Time.NTPServer1': S('pool.ntp.org', true) });
 const ipN = (ip) => String(ip).split('.').reduce((n, x) => n * 256 + Number(x), 0);
 /**
  * Regra comum de firmware (hipótese do laboratório): faixa do DHCP fora da rede local é recusada (9007).
@@ -53,7 +56,7 @@ function regraDhcp98(nome, valor, tipo, cpe, lista) {
   return rede(ipN(valor)) === rede(ip) ? 0 : 9007;
 }
 /** Senha da tela do roteador: o firmware recusa senha curta (hipótese comum: mínimo 8). */
-const regraSenhaTela = (nome, valor) => (/(Password|AdminPassword)$/.test(nome) && !/ManagementServer|PPP|WANPPP/.test(nome) && String(valor).length < 8 ? 9007 : 0);
+const regraSenhaTela = (nome, valor) => (/(Password|AdminPassword|AdminPwd)$/.test(nome) && !/ManagementServer|PPP|WANPPP/.test(nome) && String(valor).length < 8 ? 9007 : 0);
 
 function hosts98(lista) {
   const o = { 'InternetGatewayDevice.LANDevice.1.Hosts.HostNumberOfEntries': U(lista.length) };
@@ -131,6 +134,7 @@ function w4300f({ serial = 'ITBS2611A0F1', pppoe = 'starnet.carlos', acs } = {})
       // Configuração (1.11.0): acesso remoto TR-098 padrão e rede local; usuário/senha da tela não aparecem pelo TR-069
       ...remoto98(80),
       ...lan98('10.0.0.1', '10.0.0.100', '10.0.0.200'),
+      ...hora98(),
     },
     regras: regrasW4300f,
   };
@@ -182,6 +186,7 @@ function huawei({ serial = '48575443A1B2C3D4', pppoe = 'starnet.joao', acs } = {
       'InternetGatewayDevice.UserInterface.X_HW_WebUserInfo.2.UserLevel': U(1),
       'InternetGatewayDevice.X_HW_Security.AclServices.HTTPLanEnable': B(true, true), 'InternetGatewayDevice.X_HW_Security.AclServices.HTTPWanEnable': B(false, true),
       ...lan98('192.168.100.1', '192.168.100.2', '192.168.100.254'),
+      ...hora98(),
     },
     regras: { setParameterValue: (nome, valor, tipo, cpe, lista) => regraSenhaTela(nome, valor) || regraDhcp98(nome, valor, tipo, cpe, lista) },
   };
@@ -209,7 +214,7 @@ function tr181({ serial = 'TR181EX000042', pppoe = 'exemplo.ana', acs } = {}) {
       'Device.PPP.Interface.1.IPCP.LocalIPAddress': S('100.64.50.60'),
       // Configuração (1.11.0): TR-181 padrão (Users, UserInterface.RemoteAccess); rede local no IP.Interface.1
       'Device.IP.Interface.1.IPv4Address.1.IPAddress': S('192.168.0.1', true), 'Device.IP.Interface.1.IPv4Address.1.SubnetMask': S('255.255.255.0', true),
-      'Device.DHCPv4.Server.Pool.1.Enable': B(true, true), 'Device.DHCPv4.Server.Pool.1.MinAddress': S('192.168.0.100', true), 'Device.DHCPv4.Server.Pool.1.MaxAddress': S('192.168.0.199', true),
+      ...hora181(), 'Device.DHCPv4.Server.Pool.1.DNSServers': S('192.168.0.1', true), 'Device.DHCPv4.Server.Pool.1.Enable': B(true, true), 'Device.DHCPv4.Server.Pool.1.MinAddress': S('192.168.0.100', true), 'Device.DHCPv4.Server.Pool.1.MaxAddress': S('192.168.0.199', true),
       'Device.Users.User.1.Username': S('admin', true), 'Device.Users.User.1.Password': SENHA(),
       'Device.UserInterface.RemoteAccess.Enable': B(false, true), 'Device.UserInterface.RemoteAccess.Port': U(8443, true),
       [`${S2}.Radio.1.Channel`]: U(1, true), [`${S2}.Radio.1.AutoChannelEnable`]: B(false, true), [`${S2}.Radio.1.PossibleChannels`]: S('1,2,3,4,5,6,7,8,9,10,11'), [`${S2}.Radio.1.OperatingFrequencyBand`]: S('2.4GHz'),
@@ -241,7 +246,7 @@ function zteH199a({ serial = 'ZTEGLAB00001', pppoe = 'starnet.maria', acs } = {}
     'InternetGatewayDevice.DeviceInfo.Description': S('ONT GPON dual band (laboratorio)'), 'InternetGatewayDevice.DeviceInfo.SerialNumber': S(serial),
     'InternetGatewayDevice.DeviceInfo.HardwareVersion': S('V1.0'), 'InternetGatewayDevice.DeviceInfo.SoftwareVersion': S('V9.0.10P1N12'),
     'InternetGatewayDevice.DeviceInfo.ProvisioningCode': S(''), 'InternetGatewayDevice.DeviceInfo.UpTime': U(7200),
-    'InternetGatewayDevice.Time.CurrentLocalTime': p0('2026-12-05T02:00:00-03:00', 'xsd:dateTime'), 'InternetGatewayDevice.Time.LocalTimeZoneName': S('BRT+3'),
+    'InternetGatewayDevice.Time.CurrentLocalTime': p0('2026-12-05T02:00:00-03:00', 'xsd:dateTime'), 'InternetGatewayDevice.Time.LocalTimeZoneName': S('BRT+3'), ...hora98(),
     ...managementServer('InternetGatewayDevice'),
     'InternetGatewayDevice.Layer3Forwarding.DefaultConnectionService': S(`${W}.1.WANPPPConnection.1.`),
     'InternetGatewayDevice.WANDevice.1.WANCommonInterfaceConfig.WANAccessType': S('GPON'),
@@ -331,7 +336,7 @@ function tr181Completo({ serial = 'TR181LAB0099', pppoe = 'exemplo.bia', acs } =
       // Configuração (1.11.0): TR-181 padrão; rede local no IP.Interface.2 (o 1 é a WAN)
       'Device.Users.User.1.Username': S('admin', true), 'Device.Users.User.1.Password': SENHA(),
       'Device.UserInterface.RemoteAccess.Enable': B(false, true), 'Device.UserInterface.RemoteAccess.Port': U(8443, true),
-      'Device.DHCPv4.Server.Pool.1.Enable': B(true, true), 'Device.DHCPv4.Server.Pool.1.Interface': S('Device.IP.Interface.2'),
+      'Device.DHCPv4.Server.Pool.1.Enable': B(true, true), 'Device.DHCPv4.Server.Pool.1.Interface': S('Device.IP.Interface.2'), ...hora181(), 'Device.DHCPv4.Server.Pool.1.DNSServers': S('192.168.10.1', true),
       'Device.DHCPv4.Server.Pool.1.MinAddress': S('192.168.10.10', true), 'Device.DHCPv4.Server.Pool.1.MaxAddress': S('192.168.10.200', true),
       'Device.Routing.Router.1.IPv4Forwarding.1.Enable': B(true), 'Device.Routing.Router.1.IPv4Forwarding.1.DestIPAddress': S(''), 'Device.Routing.Router.1.IPv4Forwarding.1.DestSubnetMask': S(''),
       'Device.Routing.Router.1.IPv4Forwarding.1.GatewayIPAddress': S('100.64.0.1'), 'Device.Routing.Router.1.IPv4Forwarding.1.Interface': S('Device.IP.Interface.1'),
@@ -369,8 +374,47 @@ function tplinkEc220({ serial = 'TPLAB0EC220', pppoe = 'starnet.pedro', acs } = 
       ...wlan98(1, { ssid: 'PEDRO_2G', canal: 1, auto: true, possiveis: '1-13', padrao: 'b,g,n' }),
       ...remoto98(80),
       ...lan98('192.168.0.1', '192.168.0.100', '192.168.0.199'),
+      ...hora98(),
     },
   };
 }
 
-module.exports = { w4300f, huawei, tr181, zteH199a, tr181Completo, tplinkEc220, regrasW4300f };
+/**
+ * TP-Link Archer C20 v5 (TR-098). Identificação igual à do aparelho real da ficha do provedor
+ * (fabricante, ProductClass "IGD", modelo, descrição, hardware, firmware, OUI); serial, MACs, login,
+ * nomes e IPs são FICTÍCIOS. PPPoE com IP de internet em CGNAT (100.64.x).
+ * Usuário/senha da tela (X_TP_UserCfg) e origem do acesso remoto (X_TP_StartIP/EndIP) seguem o mapa de
+ * marcas: hipóteses de nome até o teste no roteador real.
+ */
+function archerC20({ serial = 'CC32E5LAB0001', pppoe = 'starnet.lucas', acs, modelo = 'Archer C20', hardware = 'Archer C20 v5 00000005', nome = 'TP-Link Archer C20 v5', mac = 'CC:32:E5:0A:0B:01' } = {}) {
+  const W = 'InternetGatewayDevice.WANDevice.1.WANConnectionDevice.1.WANPPPConnection.1';
+  return {
+    nome,
+    deviceId: { Manufacturer: 'TP-Link', OUI: 'CC32E5', ProductClass: 'IGD', SerialNumber: serial },
+    acs,
+    params: {
+      'InternetGatewayDevice.DeviceSummary': S('InternetGatewayDevice:1.4[](Baseline:1, EthernetLAN:1, WiFiLAN:1)'),
+      'InternetGatewayDevice.DeviceInfo.Manufacturer': S('TP-Link'), 'InternetGatewayDevice.DeviceInfo.ManufacturerOUI': S('CC32E5'),
+      'InternetGatewayDevice.DeviceInfo.ModelName': S(modelo), 'InternetGatewayDevice.DeviceInfo.Description': S('AC750 Wireless Dual Band Router'),
+      'InternetGatewayDevice.DeviceInfo.ProductClass': S('IGD'), 'InternetGatewayDevice.DeviceInfo.SerialNumber': S(serial),
+      'InternetGatewayDevice.DeviceInfo.HardwareVersion': S(hardware), 'InternetGatewayDevice.DeviceInfo.SoftwareVersion': S('3.16.0 0.9.1 v6038.0 Build 190617 Rel.36175n'),
+      'InternetGatewayDevice.DeviceInfo.ProvisioningCode': S(''), 'InternetGatewayDevice.DeviceInfo.UpTime': U(7560),
+      ...managementServer('InternetGatewayDevice'),
+      [`${W}.Enable`]: B(true, true), [`${W}.Username`]: S(pppoe, true), [`${W}.Password`]: SENHA(),
+      [`${W}.ConnectionStatus`]: S('Connected'), [`${W}.ExternalIPAddress`]: S('100.64.1.245'), [`${W}.MACAddress`]: S(mac),
+      ...wlan98(1, { ssid: 'LUCAS_2G', canal: 6, auto: true, possiveis: '1-13', padrao: 'b,g,n', associados: [['5C:CF:7F:44:55:01', '192.168.0.101']] }),
+      ...wlan98(2, { ssid: 'LUCAS_5G', canal: 36, auto: true, possiveis: '36,40,44,48,149,153,157,161', padrao: 'a,n,ac' }),
+      'InternetGatewayDevice.X_TP_UserCfg.AdminName': S('admin', true), 'InternetGatewayDevice.X_TP_UserCfg.AdminPwd': SENHA(),
+      ...remoto98(80),
+      'InternetGatewayDevice.UserInterface.RemoteAccess.X_TP_StartIP': S('0.0.0.0', true), 'InternetGatewayDevice.UserInterface.RemoteAccess.X_TP_EndIP': S('0.0.0.0', true),
+      ...lan98('192.168.0.1', '192.168.0.100', '192.168.0.199'),
+      ...hora98(),
+      ...hosts98([['celular-lucas', '5C:CF:7F:44:55:01', '192.168.0.101', '802.11']]),
+    },
+    regras: { setParameterValue: (n, valor, tipo, cpe, lista) => regraSenhaTela(n, valor) || regraDhcp98(n, valor, tipo, cpe, lista) },
+  };
+}
+/** Isca: outro TP-Link que também se apresenta como "IGD" (Archer C50 v4, fictício). Precisa ficar FORA do mapa. */
+const archerC50Isca = ({ acs } = {}) => archerC20({ acs, serial: 'CC32E5LAB0050', pppoe: 'starnet.rita', modelo: 'Archer C50', hardware: 'Archer C50 v4 00000004', nome: 'TP-Link Archer C50 "IGD" (isca, fora do mapa)', mac: 'CC:32:E5:0A:0B:50' });
+
+module.exports = { w4300f, huawei, tr181, zteH199a, tr181Completo, tplinkEc220, archerC20, archerC50Isca, regrasW4300f };

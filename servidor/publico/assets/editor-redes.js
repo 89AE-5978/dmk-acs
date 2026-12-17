@@ -276,14 +276,27 @@
       if (estadoEscolhido) pedido.habilitada = estadoEscolhido === 'ligar';
       if (!('nome' in pedido) && !('senha' in pedido) && !('habilitada' in pedido)) return avisar('Nada para alterar', 'Preencha o nome, a senha ou o estado.', 'erro');
       if (!principais && xs.length > 1 && !(await confirmar({ titulo: `Aplicar em ${xs.length} redes?`, texto: `A mesma alteração vai para: ${xs.map((x) => `${x.id} (${x.nome || 'sem nome'})`).join(', ')}.`, botao: 'Aplicar', icone: 'wifi' }))) return;
-      botaoCarregando(enviar, true);
-      try {
-        const x = await api('POST', url, pedido);
+      const depois = (x) => {
         form.reset(); definirEstado('');
         aplicar(x);
         const c = x.comando;
         avisar(c.rotulo, c.estado === 'aguardando' ? 'O roteador recebe no próximo contato (até 5 minutos).' : c.mensagem || 'Acompanhe em "Últimos comandos".', c.estado === 'erro' ? 'erro' : undefined);
         if (o.aoEnviar) o.aoEnviar();
+      };
+      // Central (1.12.0): roteador de provedor pede o código do autenticador do admin antes de enviar
+      if (o.pedirCodigo) {
+        return o.pedirCodigo('Confirmar o Wi-Fi', `Vai mudar ${[pedido.nome !== undefined && 'o nome', pedido.senha && 'a senha', pedido.habilitada !== undefined && 'o estado'].filter(Boolean).join(', ')} em ${principais ? 'redes principais' : `${xs.length} rede(s)`}.`, 'Aplicar', async (codigo, k) => {
+          try { depois(await api('POST', url, { ...pedido, codigo })); k.fechar(); } catch (e) {
+            if (e.campo === 'codigo') throw e;
+            k.fechar();
+            if (!(e.campo && e.campo !== 'redes' && erroNoCampo(form, e.campo, e.message))) tratarErro(e);
+            ler();
+          }
+        });
+      }
+      botaoCarregando(enviar, true);
+      try {
+        depois(await api('POST', url, pedido));
       } catch (e) {
         if (!(e.campo && e.campo !== 'redes' && erroNoCampo(form, e.campo, e.message))) tratarErro(e);
         ler();

@@ -1,7 +1,8 @@
 'use strict';
 /**
- * Configuração do roteador pelo painel (Central): acesso à tela do roteador (usuário e senha), acesso
- * remoto (ligar, porta e origem liberada) e rede local (IP, máscara e faixa do DHCP).
+ * Configuração do roteador pelo painel (Central e painel do provedor): acesso à tela do roteador (usuário
+ * e senha), acesso remoto (ligar, porta e origem liberada), rede local (IP, máscara e faixa do DHCP) e,
+ * desde a 1.12.0, internet (login e senha PPPoE), DNS entregue aos aparelhos, servidor de hora e fuso.
  *
  * - Cada campo vai para o CAMINHO do modelo do roteador (lib/mapa-marcas.js). Modelo sem mapa ou com
  *   situação "não testada": alteração bloqueada.
@@ -24,7 +25,7 @@ const { no, valorDe, booleano, existe, gravavel, modeloDe, ESTADOS, Erro400 } = 
 const seg = require('./seguranca');
 
 // ---------------------------------------------------------------- campos que o painel configura
-const GRUPOS = { acesso: 'Acesso à tela do roteador', remoto: 'Acesso remoto', lan: 'Rede local e DHCP' };
+const GRUPOS = { acesso: 'Acesso à tela do roteador', remoto: 'Acesso remoto', lan: 'Rede local e DHCP', wan: 'Internet (PPPoE)', servicos: 'DNS e hora' };
 const CAMPOS = [
   { id: 'acessoUsuario', grupo: 'acesso', rotulo: 'Usuário da tela do roteador', tipo: 'usuario' },
   { id: 'acessoSenha', grupo: 'acesso', rotulo: 'Senha da tela do roteador', tipo: 'senha', secreto: true },
@@ -35,6 +36,12 @@ const CAMPOS = [
   { id: 'lanMascara', grupo: 'lan', rotulo: 'Máscara da rede local', tipo: 'mascara' },
   { id: 'dhcpInicio', grupo: 'lan', rotulo: 'DHCP: primeiro endereço', tipo: 'ipv4' },
   { id: 'dhcpFim', grupo: 'lan', rotulo: 'DHCP: último endereço', tipo: 'ipv4' },
+  // PPPoE é de cada cliente: fica fora dos padrões (lote)
+  { id: 'pppoeUsuario', grupo: 'wan', rotulo: 'Login PPPoE', tipo: 'pppoe', semPadrao: true },
+  { id: 'pppoeSenha', grupo: 'wan', rotulo: 'Senha PPPoE', tipo: 'senhaPppoe', secreto: true, semPadrao: true },
+  { id: 'dnsLan', grupo: 'servicos', rotulo: 'DNS entregue aos aparelhos', tipo: 'dns' },
+  { id: 'ntpServidor', grupo: 'servicos', rotulo: 'Servidor de hora (NTP)', tipo: 'host' },
+  { id: 'fuso', grupo: 'servicos', rotulo: 'Fuso horário', tipo: 'fuso' },
 ];
 const CAMPO = Object.fromEntries(CAMPOS.map((c) => [c.id, c]));
 const TIPO_TR = { booleano: 'xsd:boolean', porta: 'xsd:unsignedInt' };
@@ -85,6 +92,27 @@ function normalizar(id, v) {
       if (p) throw new Erro400(p, id);
       return t;
     }
+    case 'pppoe':
+      if (!/^[\x21-\x7E]{1,64}$/.test(String(s))) throw new Erro400('Login PPPoE: 1 a 64 caracteres sem espaço nem acento.', id);
+      return String(s);
+    case 'senhaPppoe': {
+      const t = String(v ?? '');
+      if (!/^[\x21-\x7E]{1,64}$/.test(t)) throw new Erro400('Senha PPPoE: 1 a 64 caracteres sem espaço nem acento (a mesma do cadastro do cliente).', id);
+      return t;
+    }
+    case 'dns': {
+      const lista = String(s).split(/[\s,;]+/).filter(Boolean);
+      if (!lista.length || lista.length > 2 || !lista.every((x) => IPV4.test(x))) throw new Erro400('DNS: um ou dois IPs separados por vírgula. Ex.: 8.8.8.8,1.1.1.1', id);
+      return lista.join(',');
+    }
+    case 'host':
+      if (!/^(?=.{1,253}$)([A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?)(\.[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*$/.test(String(s))) throw new Erro400('Servidor de hora: um nome (ex.: a.st1.ntp.br) ou um IP.', id);
+      return String(s).toLowerCase();
+    case 'fuso': {
+      const m = /^([+-])(\d{1,2}):?(\d{2})$/.exec(String(s));
+      if (!m || Number(m[2]) > 14 || !['00', '30', '45'].includes(m[3])) throw new Erro400('Fuso: no formato -03:00 (Brasília), -04:00, -05:00…', id);
+      return `${m[1]}${m[2].padStart(2, '0')}:${m[3]}`;
+    }
     case 'booleano':
       if (s === true || s === 'true') return true;
       if (s === false || s === 'false') return false;
@@ -133,6 +161,8 @@ function conferirLan({ lanIp, lanMascara, dhcpInicio, dhcpFim }) {
 const caminhosDe = (cam) => (typeof cam === 'string' ? [cam] : cam ? [cam.inicio, cam.fim] : []);
 const PROJECAO = [...new Set(['_id', '_lastInform', '_deviceId._Manufacturer', '_deviceId._ProductClass', '_deviceId._SerialNumber',
   'InternetGatewayDevice.DeviceInfo.SoftwareVersion', 'Device.DeviceInfo.SoftwareVersion',
+  // Reconhecimento quando o ProductClass é genérico ("IGD"): nome do modelo e versão de hardware
+  'InternetGatewayDevice.DeviceInfo.ModelName', 'Device.DeviceInfo.ModelName', 'InternetGatewayDevice.DeviceInfo.HardwareVersion', 'Device.DeviceInfo.HardwareVersion',
   ...MAPA.flatMap((m) => Object.values(m.caminhos).flatMap(caminhosDe))])];
 
 function valorAtual(doc, campo, cam) {
@@ -163,7 +193,7 @@ function camposDoDocumento(doc, mapa) {
  * Plano: { valores (setParameterValues), alvos (para conferir; senha sem valor), campos, mudancas }.
  * pedido: { campo: valor }; senha '' = manter. Erro400 com a explicação; nada:true quando já está assim.
  */
-function planejar(doc, mapa, pedido, { senhaPeloPainel = false, confirmarLan = false, confirmarRemoto = false } = {}) {
+function planejar(doc, mapa, pedido, { senhaPeloPainel = false, confirmarLan = false, confirmarRemoto = false, confirmarWan = false } = {}) {
   if (!pedido || typeof pedido !== 'object' || Array.isArray(pedido)) throw new Erro400('Pedido inválido.');
   const campos = camposDoDocumento(doc, mapa);
   const porId = Object.fromEntries(campos.map((c) => [c.id, c]));
@@ -189,6 +219,10 @@ function planejar(doc, mapa, pedido, { senhaPeloPainel = false, confirmarLan = f
   if (mudouLan) conferirLan({ lanIp: final('lanIp'), lanMascara: final('lanMascara'), dhcpInicio: final('dhcpInicio'), dhcpFim: final('dhcpFim') });
   const mudaRedeLocal = ['lanIp', 'lanMascara'].some((id) => id in quero && quero[id] !== porId[id].valor);
   if (mudaRedeLocal && !confirmarLan) throw Object.assign(new Erro400('Mudar o IP da rede local derruba os aparelhos do cliente até eles renovarem o endereço. Confirme o aviso para seguir.', 'lanIp'), { confirmar: 'lan' });
+
+  // Internet: login ou senha PPPoE errados deixam o cliente sem internet e o roteador sem falar com o ACS
+  const mudaWan = 'pppoeSenha' in quero || ('pppoeUsuario' in quero && quero.pppoeUsuario !== porId.pppoeUsuario.valor);
+  if (mudaWan && !confirmarWan) throw Object.assign(new Erro400('Mudar o PPPoE derruba a internet do cliente. Com login ou senha errados, o roteador fica sem internet e sem falar com o ACS: só volta com alguém no local. Confirme o aviso para seguir.', 'pppoeUsuario'), { confirmar: 'wan' });
 
   // Acesso remoto: ligar exige senha forte (nesta mudança ou já gravada pelo painel) e o aviso
   const ligando = quero.remotoLigado === true && porId.remotoLigado.valor !== true;
@@ -265,13 +299,14 @@ function criarConfigRoteador({ nbi, dados, log = () => {}, esperaPrimeiroMs = 90
     if (!doc) throw Object.assign(new Error('Roteador não encontrado nesta conta.'), { status: 404 });
     return doc;
   }
-  const identificacao = (doc) => ({ fabricante: String(no(doc, '_deviceId._Manufacturer') || ''), produto: String(no(doc, '_deviceId._ProductClass') || ''), dadosModelo: modeloDe(doc) });
-  const mapaDe = (doc) => { const i = identificacao(doc); return acharMapa(i.fabricante, i.produto, i.dadosModelo); };
+  const info = (doc, campo) => String(valorDe(no(doc, `InternetGatewayDevice.DeviceInfo.${campo}`)) ?? valorDe(no(doc, `Device.DeviceInfo.${campo}`)) ?? '');
+  const identificacao = (doc) => ({ fabricante: String(no(doc, '_deviceId._Manufacturer') || ''), produto: String(no(doc, '_deviceId._ProductClass') || ''), nomeModelo: info(doc, 'ModelName'), hardware: info(doc, 'HardwareVersion'), dadosModelo: modeloDe(doc) });
+  const mapaDe = (doc) => { const i = identificacao(doc); return acharMapa({ ...i, dados: i.dadosModelo }); };
   /** Mapa liberado para alterar (lança 409 se o modelo não tem mapa ou não foi testado). */
   function mapaLiberado(doc) {
     const m = mapaDe(doc);
     const i = identificacao(doc);
-    if (!m) throw Object.assign(new Error(`O modelo ${i.fabricante} ${i.produto} ainda não está no mapa de marcas: alteração bloqueada. Teste no laboratório e acrescente ao mapa antes.`), { status: 409, bloqueado: true });
+    if (!m) throw Object.assign(new Error(`O modelo ${i.fabricante} ${i.nomeModelo && i.nomeModelo !== i.produto ? `${i.nomeModelo} (${i.produto})` : i.produto}${i.hardware ? `, hardware ${i.hardware}` : ''} ainda não está no mapa de marcas: alteração bloqueada. Teste no laboratório e acrescente ao mapa antes.`), { status: 409, bloqueado: true });
     if (situacaoDe(m).situacao === 'nao-testada') throw Object.assign(new Error(`${m.marca} ${m.modelo} ainda não foi testado: alteração bloqueada. Teste no laboratório antes de usar.`), { status: 409, bloqueado: true });
     return m;
   }
@@ -359,7 +394,13 @@ function criarConfigRoteador({ nbi, dados, log = () => {}, esperaPrimeiroMs = 90
   /** Pede ao roteador a leitura dos campos do mapa, objeto por objeto (objeto que ele não tem é pulado). */
   async function lerDoRoteador(id) {
     const doc = await documento(id);
-    const m = mapaDe(doc);
+    let m = mapaDe(doc);
+    if (!m) {
+      // Fora do mapa: talvez só falte o nome do modelo e o hardware (ProductClass genérico, ex.: "IGD")
+      const raiz = modeloDe(doc) === 'TR-181' ? 'Device' : 'InternetGatewayDevice';
+      try { await nbi.tarefa(id, { name: 'getParameterValues', parameterNames: [`${raiz}.DeviceInfo.ModelName`, `${raiz}.DeviceInfo.HardwareVersion`] }); } catch (e) { if (e.status !== 422) throw e; }
+      m = mapaDe(await documento(id));
+    }
     if (!m) throw Object.assign(new Error('Este modelo ainda não está no mapa de marcas: não há o que ler.'), { status: 409 });
     // Sem ponto no final: o GenieACS recusa "Objeto." ("Invalid parameter path") quando ainda não conhece o objeto.
     const objetos = [...new Set(Object.values(m.caminhos).flatMap(caminhosDe).map((c) => c.replace(/\.[^.]+$/, '')))];
@@ -377,16 +418,16 @@ function criarConfigRoteador({ nbi, dados, log = () => {}, esperaPrimeiroMs = 90
   }
 
   /** Confere o pedido sem enviar nada (mesmo erro que o envio daria). */
-  async function conferirPedido({ dono, id, valores, confirmarLan = false, confirmarRemoto = false }) {
+  async function conferirPedido({ dono, id, valores, confirmarLan = false, confirmarRemoto = false, confirmarWan = false }) {
     const doc = await documento(id);
-    return planejar(doc, mapaLiberado(doc), valores, { senhaPeloPainel: !!senhaPeloPainel(dono, id), confirmarLan, confirmarRemoto }).mudancas;
+    return planejar(doc, mapaLiberado(doc), valores, { senhaPeloPainel: !!senhaPeloPainel(dono, id), confirmarLan, confirmarRemoto, confirmarWan }).mudancas;
   }
 
   /** Envia a alteração. HTTP 202 = tarefa agendada: o comando fica "aguardando" até o roteador buscar. */
-  async function alterar({ dono, por, id, valores, confirmarLan = false, confirmarRemoto = false, lote = '' }) {
+  async function alterar({ dono, por, id, valores, confirmarLan = false, confirmarRemoto = false, confirmarWan = false, lote = '' }) {
     const doc = await documento(id);
     const m = mapaLiberado(doc);
-    const plano = planejar(doc, m, valores, { senhaPeloPainel: !!senhaPeloPainel(dono, id), confirmarLan, confirmarRemoto });
+    const plano = planejar(doc, m, valores, { senhaPeloPainel: !!senhaPeloPainel(dono, id), confirmarLan, confirmarRemoto, confirmarWan });
     const comando = { id: crypto.randomBytes(8).toString('hex'), dono, roteador: id, por, lote, mapa: m.id, criadoEm: new Date().toISOString(), estado: 'criada', mensagem: '', alvos: plano.alvos, campos: plano.campos };
     salvarComando(comando);
     let r;
@@ -424,6 +465,7 @@ function criarConfigRoteador({ nbi, dados, log = () => {}, esperaPrimeiroMs = 90
     let senha = antigo ? antigo.senha : '';
     for (const [k, v] of Object.entries(valores && typeof valores === 'object' ? valores : {})) {
       if (!CAMPO[k]) throw new Erro400(`Campo desconhecido: ${k}.`);
+      if (CAMPO[k].semPadrao) { if (v === '' || v == null) continue; throw new Erro400(`${CAMPO[k].rotulo}: é de cada cliente e não entra em padrão. Mude na aba Configurar do roteador.`, k); }
       if (CAMPO[k].secreto) { if (v) senha = cifrar(normalizar(k, v)); continue; }
       if (v === '' || v == null) continue;
       limpos[k] = normalizar(k, v);

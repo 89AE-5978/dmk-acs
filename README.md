@@ -175,6 +175,7 @@ O instalador recusa porta ocupada e diz quem está usando; todas podem ser troca
 node testes/teste-inventario.js # inventário: TR-098 com 4 WANs/VLAN, TR-181 PPPoE+VLAN+IPv6, sem dados, isolamento, perfis, fila, sem credenciais
 node testes/teste-redes-wifi.js # redes uma a uma: ZTE H199A com 8 SSIDs, nomes iguais, somente leitura, fila/recusa/confirmação, padronização
 node testes/teste-config-roteador.js # configurar roteador: mapa de marcas, autenticador, isolamento, bloqueio, lote, senha fora do registro
+node testes/teste-config-provedor.js # 1.12.0: painel do provedor configura (autenticador do provedor) e Archer C20 v5 sem confundir "IGD"
 node testes/teste-servidor.js   # painel + GenieACS imitado: separação, ativar/desativar, Wi-Fi, canal, aparelhos, recusa, tickets, integração
 node testes/teste-scripts.js    # parâmetros virtuais contra roteadores TR-098 e TR-181 imitados (IP, canais, aparelhos)
 node testes/teste-seguranca.js  # login, autenticador, bloqueios de conta/IP, anti-CSRF, clientes avulsos e app

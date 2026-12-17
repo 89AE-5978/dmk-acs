@@ -1,4 +1,5 @@
-/* DMK ACS - módulo do provedor: roteadores dos clientes dele, troca de Wi-Fi e reinício. */
+/* DMK ACS - módulo do provedor: roteadores dos clientes dele, troca de Wi-Fi e reinício; desde a 1.12.0,
+ * configuração do roteador (aba Configurar), padrões e lote, confirmados pelo autenticador do provedor. */
 'use strict';
 (() => {
   const { $, esc, el, ic, Tema, avisar, api, haQuanto, dataHora, abrirJanela, confirmar, comoFunciona, criarLista, campo, erroNoCampo, botaoCarregando, copiar, vazioHtml, carregandoHtml } = window.DMK;
@@ -6,8 +7,9 @@
 
   DMK.iconesDaPagina();
   Tema.iniciar($('[data-tema]'));
-  $('[data-conectar]').innerHTML = `${ic('link')}<span>Conectar roteadores</span>`;
-  $('[data-padrao]').innerHTML = `${ic('etiqueta')}<span>Padrão de nomes</span>`;
+  $('[data-conectar]').innerHTML = `${ic('link')}<span class="so-pc">Conectar roteadores</span><span class="so-celular">Conectar</span>`;
+  $('[data-padrao]').innerHTML = `${ic('etiqueta')}<span class="so-pc">Padrão de nomes</span><span class="so-celular">Nomes</span>`;
+  $('[data-config]').innerHTML = `${ic('chip')}<span class="so-pc">Configuração</span><span class="so-celular">Configurar</span>`;
   $('[data-atualizar]').innerHTML = ic('atualizar');
   $('[data-ajuda]').innerHTML = ic('ajuda');
 
@@ -100,6 +102,7 @@
         { id: 'canal', rotulo: 'Canal', icone: 'canal', desenhar: (corpo) => DMK.desenharCanal(corpo, j.rodape, r, `${urlRot}/canal`, carregar) },
         { id: 'aparelhos', rotulo: 'Aparelhos', icone: 'aparelho', desenhar: (corpo) => DMK.desenharAparelhos(corpo, j.rodape, `${urlRot}/aparelhos`) },
         ...inv.abas,
+        { id: 'configurar', rotulo: 'Configurar', icone: 'chip', desenhar: (corpo) => DMK.ConfigRoteador.abaConfigurar(corpo, j, { url: `${urlRot}/config`, pedirCodigo, tratarErro, lado: 'provedor' }) },
       ],
       rodape: ' ',
     });
@@ -189,6 +192,20 @@
     j.rodape.append(cancelar, salvar);
   }
 
+  // Configuração dos roteadores: padrões (um ou vários roteadores) e o autenticador do provedor
+  const pedirCodigo = DMK.ConfigRoteador.pedirCodigoProvedor({ tratarErro });
+  function abrirConfiguracao(aba = 'padroes') {
+    const k = abrirJanela({
+      icone: 'chip', titulo: 'Configuração dos roteadores', sub: 'Padrões para um ou vários roteadores. Mudança pede o código do autenticador do provedor.',
+      abas: [
+        { id: 'padroes', rotulo: 'Padrões', icone: 'etiqueta', desenhar: (c) => DMK.ConfigRoteador.abaPadroes(c, k, { provedor: { id: info.id, nome: info.nome }, base: '../api/provedor', pedirCodigo, tratarErro }) },
+        { id: 'autenticador', rotulo: 'Autenticador', icone: 'cadeado', desenhar: (c) => DMK.ConfigRoteador.abaAutenticadorProvedor(c, k, { tratarErro }) },
+      ],
+      rodape: ' ',
+    });
+    k.irPara(aba);
+  }
+  $('[data-config]').addEventListener('click', () => info && abrirConfiguracao());
   $('[data-conectar]').addEventListener('click', () => info && abrirConectar());
   $('[data-padrao]').addEventListener('click', () => abrirPadrao());
   $('[data-atualizar]').addEventListener('click', () => carregar(true));
@@ -197,6 +214,7 @@
       <li>Aqui aparecem só os roteadores configurados com o <strong>seu endereço de ACS</strong>.</li>
       <li>O cliente é reconhecido pelo <strong>login PPPoE</strong> que está no roteador. Sem PPPoE, o DMK Prisma liga o roteador ao cliente pelo <strong>MAC da WAN</strong> ou pelo <strong>IP</strong>, e o vínculo fica fixo.</li>
       <li>Clique num cliente para ver <strong>todas as redes Wi-Fi</strong> do roteador e trocar nome, senha ou estado só das redes que você escolher, ou reiniciar o roteador.</li>
+      <li>Na aba <strong>Configurar</strong> da ficha: usuário e senha da tela do roteador, acesso remoto e rede local. Em <strong>Configuração</strong>: padrões para vários roteadores. Toda mudança pede o código do <strong>autenticador do provedor</strong> (ativado uma vez com o código da DMK).</li>
       <li>Comando com <strong>Aguardando contato</strong> vai no próximo Inform periódico do roteador; <strong>Confirmada</strong> só aparece depois que a leitura do roteador mostra o valor novo.</li>
       <li><strong>Online</strong>: falou com o ACS nos últimos ${info?.onlineMin ?? 11} minutos. Comando para roteador que não atende na hora fica na fila e é aplicado no próximo contato.</li>
     </ol>`));

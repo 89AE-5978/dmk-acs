@@ -136,12 +136,33 @@
   }
 
   // Inventário do roteador (somente leitura), com os dados de gerência que só o administrador vê.
-  // Roteador de provedor: mais a aba Configurar (acesso à tela, acesso remoto, rede local).
+  // Roteador de provedor (1.12.0): tudo pela Central — Wi-Fi, canal, aparelhos, Configurar (acesso à tela,
+  // acesso remoto, rede local, PPPoE, DNS e hora), todos os parâmetros e reinício. Mudança pede o autenticador.
   function abrirInventario(r, p = null, aba = 'inv-internet') {
     if (!r) return;
-    const inv = DMK.inventario.criar({ url: `../api/central/roteadores/${encodeURIComponent(r.id)}/inventario`, rodape: () => k.rodape, tratarErro });
+    const base = p ? `../api/central/provedores/${p.id}/roteadores/${encodeURIComponent(r.id)}` : '';
+    const inv = DMK.inventario.criar({ url: `../api/central/roteadores/${encodeURIComponent(r.id)}/inventario`, rodape: () => k.rodape, tratarErro, botoes: () => (p ? [botaoReiniciar()] : []) });
     const abas = [...inv.abas];
-    if (p) abas.push({ id: 'configurar', rotulo: 'Configurar', icone: 'chip', desenhar: (corpo) => DMK.ConfigRoteador.abaConfigurar(corpo, k, { url: `../api/central/provedores/${p.id}/roteadores/${encodeURIComponent(r.id)}/config`, pedirCodigo, tratarErro }) });
+    if (p) {
+      abas.unshift(
+        { id: 'wifi', rotulo: 'Wi-Fi', icone: 'wifi', desenhar: (corpo) => DMK.EditorRedes.desenhar(corpo, { j: k, r, url: `${base}/redes`, aba: 'wifi', botoesRodape: () => [botaoReiniciar()], pedirCodigo, tratarErro }) },
+        { id: 'canal', rotulo: 'Canal', icone: 'canal', desenhar: (corpo) => DMK.desenharCanal(corpo, k.rodape, r, `${base}/canal`, null, pedirCodigo) },
+        { id: 'aparelhos', rotulo: 'Aparelhos', icone: 'aparelho', desenhar: (corpo) => DMK.desenharAparelhos(corpo, k.rodape, `${base}/aparelhos`) },
+      );
+      abas.push(
+        { id: 'configurar', rotulo: 'Configurar', icone: 'chip', desenhar: (corpo) => DMK.ConfigRoteador.abaConfigurar(corpo, k, { url: `${base}/config`, pedirCodigo, tratarErro }) },
+        { id: 'parametros', rotulo: 'Parâmetros', icone: 'pesquisar', desenhar: (corpo) => DMK.ConfigRoteador.abaParametros(corpo, k, { url: `${base}/parametros`, tratarErro }) },
+      );
+    }
+    function botaoReiniciar() {
+      const b = el(`<button type="button" class="btn perigo">${ic('reiniciar')}<span>Reiniciar</span></button>`);
+      b.addEventListener('click', () => pedirCodigo('Reiniciar o roteador?', `A internet de ${r.cliente || 'este cliente'} cai por cerca de 1 a 2 minutos.`, 'Reiniciar agora', async (codigo, c) => {
+        const { situacao } = await api('POST', `${base}/reiniciar`, { codigo });
+        c.fechar();
+        avisar(situacao === 'aplicado' ? 'Reinício enviado' : 'Na fila do roteador', situacao === 'aplicado' ? 'O roteador está reiniciando.' : 'Ele reinicia no próximo contato (até 5 minutos).');
+      }));
+      return b;
+    }
     const k = abrirJanela({ tamanho: 'ficha', icone: 'roteador', titulo: r.cliente || r.pppoe || r.serial, sub: `${r.fabricante || ''} ${r.modelo || ''} · ${r.online ? 'online' : 'offline'}`, abas, rodape: ' ' });
     k.irPara(aba);
   }
@@ -157,7 +178,7 @@
   function fichaProvedor(p) {
     const novo = !p;
     const abas = [{ id: 'dados', rotulo: 'Dados', icone: 'provedor', desenhar: dados }];
-    if (!novo) abas.push({ id: 'roteadores', rotulo: 'Roteadores', icone: 'roteador', desenhar: roteadores }, { id: 'padroes', rotulo: 'Padrões', icone: 'etiqueta', desenhar: (c) => DMK.ConfigRoteador.abaPadroes(c, j, { provedor: p, pedirCodigo, tratarErro }) }, { id: 'conexao', rotulo: 'Como conectar', icone: 'link', desenhar: (c) => { j.rodape.innerHTML = ''; c.append(blocoConexao(p.enderecoAcs)); } });
+    if (!novo) abas.push({ id: 'roteadores', rotulo: 'Roteadores', icone: 'roteador', desenhar: roteadores }, { id: 'padroes', rotulo: 'Padrões', icone: 'etiqueta', desenhar: (c) => DMK.ConfigRoteador.abaPadroes(c, j, { provedor: p, pedirCodigo, tratarErro }) }, { id: 'autenticador', rotulo: 'Autenticador', icone: 'cadeado', desenhar: (c) => DMK.ConfigRoteador.abaAutenticadorCentral(c, j, { provedor: p, pedirCodigo, tratarErro }) }, { id: 'conexao', rotulo: 'Como conectar', icone: 'link', desenhar: (c) => { j.rodape.innerHTML = ''; c.append(blocoConexao(p.enderecoAcs)); } });
     const j = abrirJanela({ icone: 'provedor', titulo: novo ? 'Novo provedor' : p.nome, sub: novo ? 'Com o módulo ativo, o provedor vê "ACS · Roteadores" no DMK Prisma.' : `${p.total} roteador(es) · ${p.online} online · ${p.ativo ? 'módulo ativo' : 'módulo desativado'}`, abas, rodape: ' ' });
 
     function dados(corpo) {
@@ -201,7 +222,7 @@
       corpo.innerHTML = DMK.carregandoHtml();
       try {
         const rs = await api('GET', `../api/central/provedores/${p.id}/roteadores`);
-        corpo.innerHTML = `<p class="fraco">Clique num roteador para ver o inventário e, na aba Configurar, mudar acesso à tela, acesso remoto e rede local. Wi-Fi e reinício ficam com o provedor, no módulo dele.</p>${miniLista(rs, ['Nenhum roteador ainda', 'Quando os roteadores apontarem para o endereço do provedor, aparecem aqui.'])}`;
+        corpo.innerHTML = `<p class="fraco">Clique num roteador para ver e mudar tudo: Wi-Fi, canal, aparelhos, Configurar (acesso, rede local, PPPoE, DNS e hora) e todos os parâmetros. Cada mudança pede o código do seu autenticador.</p>${miniLista(rs, ['Nenhum roteador ainda', 'Quando os roteadores apontarem para o endereço do provedor, aparecem aqui.'])}`;
         for (const tr of corpo.querySelectorAll('[data-roteador]')) {
           const abrir = () => abrirInventario(rs.find((x) => x.id === tr.dataset.roteador), p);
           tr.addEventListener('click', abrir);
@@ -258,6 +279,8 @@
         { id: 'redes', rotulo: 'Redes Wi-Fi', icone: 'wifi', desenhar: (corpo) => comRoteador(corpo, (r) => redesWifi(corpo, r)) },
         { id: 'canal', rotulo: 'Canal', icone: 'canal', desenhar: (corpo) => comRoteador(corpo, (r) => DMK.desenharCanal(corpo, j.rodape, r, `${urlRot(r)}/canal`, carregar)) },
         { id: 'aparelhos', rotulo: 'Aparelhos', icone: 'aparelho', desenhar: (corpo) => comRoteador(corpo, (r) => DMK.desenharAparelhos(corpo, j.rodape, `${urlRot(r)}/aparelhos`)) },
+        { id: 'configurar', rotulo: 'Configurar', icone: 'chip', desenhar: (corpo) => comRoteador(corpo, (r) => DMK.ConfigRoteador.abaConfigurar(corpo, j, { url: `${urlRot(r)}/config`, pedirCodigo, tratarErro })) },
+        { id: 'parametros', rotulo: 'Parâmetros', icone: 'pesquisar', desenhar: (corpo) => comRoteador(corpo, (r) => DMK.ConfigRoteador.abaParametros(corpo, j, { url: `${urlRot(r)}/parametros`, tratarErro })) },
         { id: 'dados', rotulo: 'Dados', icone: 'usuario', desenhar: dados },
         { id: 'conexao', rotulo: 'Como conectar', icone: 'link', desenhar: (corpo) => { j.rodape.innerHTML = ''; corpo.append(blocoConexao(c.enderecoAcs)); } },
         { id: 'acesso', rotulo: 'Acesso ao app', icone: 'cadeado', desenhar: acesso },
@@ -407,7 +430,7 @@
     const alvo = $('[data-sec="seguranca"]');
     let d;
     try { d = await api('GET', '../api/central/seguranca'); } catch (e) { return tratarErro(e); }
-    const evento = { entrada: 'Entrou', saida: 'Saiu', 'entrada-recusada': 'Entrada recusada', 'conta-bloqueada': 'Conta bloqueada', 'ip-bloqueado': 'IP bloqueado', 'ip-desbloqueado': 'IP desbloqueado', 'admin-criado': 'Admin criado', 'senha-alterada': 'Senha trocada', 'recuperacao-renovada': 'Códigos de recuperação novos', 'segredo-revelado': 'Segredo do Prisma visto', 'segredo-trocado': 'Segredo do Prisma trocado', 'app-entrada': 'Cliente entrou no app', 'app-entrada-recusada': 'App: entrada recusada', 'app-wifi': 'App: Wi-Fi trocado', 'app-reiniciar': 'App: reiniciou', 'wifi-alterado': 'Wi-Fi trocado', 'roteador-reiniciado': 'Roteador reiniciado', 'provedor-alterado': 'Provedor alterado', 'avulso-criado': 'Cliente avulso criado', 'avulso-nova-senha': 'Senha provisória gerada', 'primeiro-acesso-codigo-errado': 'Primeiro acesso: código errado', 'app-canal': 'App: canal trocado', 'atualizacao-pedida': 'Atualização do painel pedida', 'app-conta-bloqueada': 'App: conta bloqueada', 'app-senha-alterada': 'App: cliente trocou a senha', 'avulso-alterado': 'Cliente avulso alterado', 'avulso-excluido': 'Cliente avulso excluído', 'canal-alterado': 'Canal trocado', 'config-alterada': 'Configuração alterada', 'integracao-canal': 'Prisma: canal trocado', 'integracao-reiniciar': 'Prisma: reiniciou', 'integracao-wifi': 'Prisma: Wi-Fi trocado', 'padrao-ssid-alterado': 'Padrão de nome do Wi-Fi alterado', 'provedor-criado': 'Provedor criado', 'provedor-excluido': 'Provedor excluído', 'roteador-desvinculado': 'Roteador desvinculado', 'roteador-vinculado': 'Roteador vinculado', 'wifi-principais': 'Redes principais marcadas', 'wifi-principais-removidas': 'Redes principais removidas', 'wifi-redes-alteradas': 'Redes Wi-Fi alteradas', 'wifi-regra-modelo': 'Regra de Wi-Fi do modelo salva', 'wifi-regra-modelo-removida': 'Regra de Wi-Fi do modelo removida', 'config-roteador': 'Configuração do roteador alterada', 'config-padrao': 'Padrão de configuração salvo', 'config-padrao-removido': 'Padrão de configuração excluído', 'config-lote': 'Padrão aplicado em lote', 'config-lote-fim': 'Lote de configuração terminou', 'marca-situacao': 'Situação de marca/modelo alterada' };
+    const evento = { entrada: 'Entrou', saida: 'Saiu', 'entrada-recusada': 'Entrada recusada', 'conta-bloqueada': 'Conta bloqueada', 'ip-bloqueado': 'IP bloqueado', 'ip-desbloqueado': 'IP desbloqueado', 'admin-criado': 'Admin criado', 'senha-alterada': 'Senha trocada', 'recuperacao-renovada': 'Códigos de recuperação novos', 'segredo-revelado': 'Segredo do Prisma visto', 'segredo-trocado': 'Segredo do Prisma trocado', 'app-entrada': 'Cliente entrou no app', 'app-entrada-recusada': 'App: entrada recusada', 'app-wifi': 'App: Wi-Fi trocado', 'app-reiniciar': 'App: reiniciou', 'wifi-alterado': 'Wi-Fi trocado', 'roteador-reiniciado': 'Roteador reiniciado', 'provedor-alterado': 'Provedor alterado', 'avulso-criado': 'Cliente avulso criado', 'avulso-nova-senha': 'Senha provisória gerada', 'primeiro-acesso-codigo-errado': 'Primeiro acesso: código errado', 'app-canal': 'App: canal trocado', 'atualizacao-pedida': 'Atualização do painel pedida', 'app-conta-bloqueada': 'App: conta bloqueada', 'app-senha-alterada': 'App: cliente trocou a senha', 'avulso-alterado': 'Cliente avulso alterado', 'avulso-excluido': 'Cliente avulso excluído', 'canal-alterado': 'Canal trocado', 'config-alterada': 'Configuração alterada', 'integracao-canal': 'Prisma: canal trocado', 'integracao-reiniciar': 'Prisma: reiniciou', 'integracao-wifi': 'Prisma: Wi-Fi trocado', 'padrao-ssid-alterado': 'Padrão de nome do Wi-Fi alterado', 'provedor-criado': 'Provedor criado', 'provedor-excluido': 'Provedor excluído', 'roteador-desvinculado': 'Roteador desvinculado', 'roteador-vinculado': 'Roteador vinculado', 'wifi-principais': 'Redes principais marcadas', 'wifi-principais-removidas': 'Redes principais removidas', 'wifi-redes-alteradas': 'Redes Wi-Fi alteradas', 'wifi-regra-modelo': 'Regra de Wi-Fi do modelo salva', 'wifi-regra-modelo-removida': 'Regra de Wi-Fi do modelo removida', 'config-roteador': 'Configuração do roteador alterada', 'config-padrao': 'Padrão de configuração salvo', 'config-padrao-removido': 'Padrão de configuração excluído', 'config-lote': 'Padrão aplicado em lote', 'config-lote-fim': 'Lote de configuração terminou', 'marca-situacao': 'Situação de marca/modelo alterada', 'provedor-ativacao-gerada': 'Código de ativação do provedor gerado', 'provedor-ativacao-errada': 'Provedor: código de ativação errado', 'provedor-autenticador-ativado': 'Autenticador do provedor ativado', 'provedor-autenticador-desligado': 'Autenticador do provedor desligado', 'provedor-autenticador-errado': 'Provedor: autenticador errado', 'provedor-autenticador-bloqueado': 'Provedor: confirmação bloqueada' };
     const conta = d.conta
       ? `<div class="dados">
           <div class="dado">${ic('usuario')}<div><small>Administrador</small><strong>${esc(d.conta.usuario)}</strong></div></div>

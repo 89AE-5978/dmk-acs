@@ -1,6 +1,7 @@
 'use strict';
 /**
- * Testa, marca por marca, a configuração do roteador pelo painel (Central) com o laboratório no ar
+ * Testa, marca por marca, a configuração do roteador pelo painel (Central e, desde a 1.12.0, o painel do
+ * provedor com o autenticador do provedor) com o laboratório no ar
  * (node iniciar.js) e gera um relatório por marca em docs/marcas-config/ + o resumo
  * docs/MARCAS-CONFIGURACAO.md.
  *
@@ -128,7 +129,16 @@ function novaRede(ip) {
       if (c.remotoOrigem.gravavel) v.remotoOrigem = '200.10.20.0/24';
       if (c.lanIp.gravavel && c.lanIp.valor) Object.assign(v, novaRede(c.lanIp.valor));
       if (!c.lanMascara.gravavel) delete v.lanMascara;
-      const flags = { confirmarLan: true, confirmarRemoto: true };
+      // 1.12.0: DNS entregue aos aparelhos, hora e senha PPPoE (o login PPPoE fica: é o vínculo do cliente)
+      if (c.dnsLan.gravavel) v.dnsLan = c.dnsLan.valor === '8.8.8.8,1.1.1.1' ? '1.1.1.1,8.8.4.4' : '8.8.8.8,1.1.1.1';
+      if (c.ntpServidor.gravavel) v.ntpServidor = c.ntpServidor.valor === 'a.st1.ntp.br' ? 'b.st1.ntp.br' : 'a.st1.ntp.br';
+      if (c.fuso.gravavel) v.fuso = c.fuso.valor === '-04:00' ? '-03:00' : '-04:00';
+      if (c.pppoeSenha.gravavel) v.pppoeSenha = `ppp-${crypto.randomBytes(4).toString('hex')}`;
+      if (c.pppoeUsuario.gravavel) {
+        const x = await pedir('POST', URL_R(prov, r.id), { valores: { pppoeUsuario: `${c.pppoeUsuario.valor}.novo` }, previa: true });
+        passo(x.status === 400 && x.json.confirmar === 'wan', `mudar o login PPPoE pede o aviso antes: ${x.json && x.json.erro}`);
+      }
+      const flags = { confirmarLan: true, confirmarRemoto: true, confirmarWan: true };
       const pv = await pedir('POST', URL_R(prov, r.id), { valores: v, ...flags, previa: true });
       passo(pv.status === 200, `prévia: ${pv.status === 200 ? pv.json.previa.map((x) => x.campo).join(', ') : pv.json && pv.json.erro}`);
       if (pv.status !== 200) continue;
@@ -137,10 +147,10 @@ function novaRede(ip) {
       passo(ap.status === 200 && cmd.estado === 'confirmada', `aplicar ${Object.keys(v).join(', ')}: ${cmd ? `${cmd.rotulo}${cmd.mensagem ? ` (${cmd.mensagem})` : ''}` : ap.json && ap.json.erro}`);
       if (ap.status === 200) {
         const depois = Object.fromEntries(ap.json.campos.map((x) => [x.id, x.valor]));
-        const conferir = Object.entries(v).filter(([k]) => k !== 'acessoSenha');
+        const conferir = Object.entries(v).filter(([k]) => !['acessoSenha', 'pppoeSenha'].includes(k));
         const errados = conferir.filter(([k, x]) => depois[k] !== (k === 'remotoOrigem' ? '200.10.20.0-200.10.20.255' : x));
         passo(!errados.length, errados.length ? `leitura depois não confere: ${errados.map(([k]) => `${k}=${depois[k]}`).join(', ')}` : 'leitura depois confere com o pedido (a senha não volta na leitura, como manda o TR-069)');
-        passo(!JSON.stringify(ap.json).includes(v.acessoSenha || '###'), 'senha não aparece na resposta do painel');
+        passo(!JSON.stringify(ap.json).includes(v.acessoSenha || '###') && !JSON.stringify(ap.json).includes(v.pppoeSenha || '###'), 'senhas (tela e PPPoE) não aparecem na resposta do painel');
       }
       // Desligar o acesso remoto de novo (com a senha forte já gravada, não pede senha outra vez)
       if (v.remotoLigado) {
@@ -175,6 +185,74 @@ function novaRede(ip) {
   await rodar(['H199A', 'EC220-G5', 'EG8145V5'], ['sem-mudanca', 'erro', 'nao-enviado']);
   for (const [ok, t] of lote) console.log(`${ok ? 'ok ' : 'FALHA'} lote: ${t}`);
 
+
+  // ---------------------------------------------------------------- painel do provedor (1.12.0)
+  // A Central gera o código de ativação; o provedor (sessão do "Prisma" simulado) cadastra o autenticador
+  // dele e configura o Archer C20 pelo painel dele. Cookie e códigos separados dos do admin.
+  const provedor = [];
+  {
+    let ckP = '';
+    const pedirP = async (metodo, caminho, corpo) => {
+      const r = await fetch(PAINEL + caminho, { method: metodo, redirect: 'manual', headers: { ...(corpo ? { 'Content-Type': 'application/json' } : {}), ...(ckP ? { Cookie: ckP } : {}) }, body: corpo ? JSON.stringify(corpo) : undefined });
+      const sc = r.headers.get('set-cookie'); if (sc) ckP = sc.split(';')[0];
+      let json = null; try { json = await r.json(); } catch { /* sem json */ }
+      return { status: r.status, json };
+    };
+    const ok = (c, t) => { provedor.push([!!c, t]); };
+    const t = await pedirP('POST', '/simulacao/entrar', { papel: 'provedor', provedor: 'starnet' });
+    await pedirP('GET', '/' + t.json.caminho);
+    const rs = (await pedirP('GET', '/api/provedor/roteadores')).json;
+    const archer = rs.find((x) => x.serial === 'CC32E5LAB0001'), isca = rs.find((x) => x.serial === 'CC32E5LAB0050');
+    const URL_P = (id) => `/api/provedor/roteadores/${encodeURIComponent(id)}/config`;
+    if (!archer || !isca) ok(false, 'Archer C20 e a isca "IGD" precisam estar no provedor starnet');
+    else {
+      const ex = (await pedir('GET', '/api/central/provedores/exemplo/roteadores')).json;
+      ok((await pedirP('GET', URL_P(ex[0].id))).status === 404, 'isolamento: roteador do provedor "exemplo" não aparece para o "starnet" (404)');
+      ok((await pedirP('GET', '/api/central/marcas')).status === 401, 'provedor não usa as rotas da Central (401)');
+      // Antes de ativar: vê e confere, não muda
+      const d0 = (await pedirP('GET', URL_P(archer.id))).json;
+      ok(d0.mapa && d0.mapa.id === 'tplink-archer-c20-v5', `Archer C20 reconhecido pelo painel do provedor: ${d0.mapa ? d0.mapa.marca + ' ' + d0.mapa.modelo : 'fora do mapa'} (${d0.roteador.produto}, ${d0.roteador.nomeModelo}, ${d0.roteador.hardware})`);
+      const di = (await pedirP('GET', URL_P(isca.id))).json;
+      ok(!di.mapa, `isca "IGD" (${di.roteador.nomeModelo}, ${di.roteador.hardware}) fora do mapa`);
+      const semAut = await pedirP('POST', URL_P(archer.id), { valores: { acessoUsuario: 'suporte.prov' }, codigo: '123456' });
+      ok(semAut.status === 403 && semAut.json.semAutenticador, `sem autenticador do provedor: mudança recusada (${semAut.status})`);
+      // Ativação: Central gera, provedor cadastra
+      const at = await pedir('POST', '/api/central/provedores/starnet/autenticador/ativacao', { codigo: await codigo() });
+      ok(at.status === 200 && at.json.codigo, `Central gerou o código de ativação (${at.status})`);
+      const ini = await pedirP('POST', '/api/provedor/autenticador/iniciar', { ativacao: at.json.codigo });
+      const segP = ini.json && ini.json.segredo;
+      let ultP = -1;
+      const codP = async () => { for (;;) { const p = seg.passoAtual(); const c = Math.max(p, ultP + 1); if (c <= p + 1) { ultP = c; return seg.codigoTotp(segP, c); } await esperar(2000); } };
+      const fim = await pedirP('POST', '/api/provedor/autenticador/concluir', { token: ini.json && ini.json.token, codigo: await codP() });
+      ok(fim.status === 200 && fim.json.ativo, `provedor ativou o autenticador dele (QR + 1º código): ${fim.status}`);
+      ok((await pedirP('POST', '/api/provedor/autenticador/iniciar', { ativacao: at.json.codigo })).status === 400, 'código de ativação gasto não vale de novo');
+      // Mudança pelo provedor, confirmada pela leitura do roteador
+      await pedirP('POST', `${URL_P(archer.id)}/ler`);
+      const d1 = (await pedirP('GET', URL_P(archer.id))).json;
+      const porta = (d1.campos.find((c) => c.id === 'remotoPorta') || {}).valor === 8081 ? 8082 : 8081;
+      const errado = await pedirP('POST', URL_P(archer.id), { valores: { acessoUsuario: 'suporte.prov', remotoPorta: porta }, codigo: '000000' });
+      ok(errado.status === 400 && errado.json.campo === 'codigo', 'código errado do autenticador do provedor recusado');
+      const ap = await pedirP('POST', URL_P(archer.id), { valores: { acessoUsuario: 'suporte.prov', remotoPorta: porta }, codigo: await codP() });
+      const cmd = ap.json && ap.json.comando;
+      ok(ap.status === 200 && cmd.estado === 'confirmada', `provedor aplicou usuário da tela e porta remota no Archer C20: ${cmd ? `${cmd.rotulo} por ${cmd.por}` : ap.json && ap.json.erro}`);
+      const reg = (await pedir('GET', '/api/central/seguranca')).json.registros.find((x) => x.evento === 'config-roteador' && x.via === 'provedor' && x.roteador === archer.id);
+      ok(reg && /provedor starnet/.test(reg.por), `registro de acessos: ${reg ? `${reg.por}, ${reg.mudou.join('; ')}` : 'não achou'}`);
+      // Central (administrador geral): vê todos os parâmetros e muda o Wi-Fi só com o autenticador
+      const RT = `/api/central/provedores/starnet/roteadores/${encodeURIComponent(archer.id)}`;
+      const pr = await pedir('GET', `${RT}/parametros`);
+      const ocultos = pr.json ? pr.json.parametros.filter((x) => x.oculto) : [];
+      ok(pr.status === 200 && pr.json.total > 40 && ocultos.length && ocultos.every((x) => ['', '(oculto)'].includes(x.valor)), `Central lê todos os parâmetros do Archer C20: ${pr.json ? `${pr.json.total} parâmetros, ${ocultos.length} senhas/chaves ocultas` : pr.status}`);
+      const rd = (await pedir('GET', `${RT}/redes`)).json;
+      const rede = rd && rd.redes && rd.redes[0];
+      const w0 = await pedir('POST', `${RT}/redes`, { redes: [rede.caminho], nome: 'LUCAS_CENTRAL' });
+      ok(w0.status === 400 && w0.json.campo === 'codigo', 'Wi-Fi pela Central sem código do autenticador: recusado');
+      const w1 = await pedir('POST', `${RT}/redes`, { redes: [rede.caminho], nome: 'LUCAS_CENTRAL', codigo: await codigo() });
+      ok(w1.status === 200 && ['confirmada', 'enviada'].includes(w1.json.comando.estado), `Wi-Fi pela Central com o autenticador: ${w1.json && w1.json.comando ? w1.json.comando.rotulo : w1.json && w1.json.erro}`);
+      await pedir('POST', `${RT}/redes`, { redes: [rede.caminho], nome: rede.nome, codigo: await codigo() });
+    }
+  }
+  for (const [o, t] of provedor) console.log(`${o ? 'ok ' : 'FALHA'} provedor: ${t}`);
+
   // ---------------------------------------------------------------- relatórios
   const pasta = path.join(DOCS, 'marcas-config');
   fs.mkdirSync(pasta, { recursive: true });
@@ -197,6 +275,7 @@ Relatório do teste da configuração pelo painel, gerado por \`laboratorio/test
 - **Situação no mapa:** ${sit.rotuloSituacao}${sit.liberado ? '' : ' (alteração bloqueada no painel)'}
 - **Resultado no laboratório:** ${ok === null ? 'sem teste (não há perfil no simulador)' : ok ? 'tudo certo' : 'com falhas (ver abaixo)'}
 - **Roteador testado:** ${r ? r.roteador : '—'}
+- **Como o painel reconhece:** fabricante \`${m.fabricante.source}\`, ProductClass \`${m.produto.source}\`${m.nomeModelo ? `, modelo (DeviceInfo.ModelName) \`${m.nomeModelo.source}\`` : ''}${m.hardware ? `, hardware (DeviceInfo.HardwareVersion) \`${m.hardware.source}\`` : ''}
 
 ## Onde fica cada campo neste modelo
 
@@ -228,7 +307,7 @@ Gerado por \`laboratorio/testar-marcas.js\` em ${HOJE} (DMK ACS ${VERSAO}). Rote
 \`docs/marcas-config/\`.
 
 "Testada no simulador" prova que o painel lê, valida, envia e confere pela leitura usando os caminhos do
-mapa. **Não prova** que o firmware real usa esses nomes: os caminhos de fabricante (X_HW_*, X_ZTE-COM_*) são
+mapa. **Não prova** que o firmware real usa esses nomes: os caminhos de fabricante (X_HW_*, X_ZTE-COM_*, X_TP_*) são
 hipóteses a confirmar no equipamento real antes de marcar "Testada em roteador real".
 
 | Marca e modelo | Dados | Situação | Campos no mapa | Laboratório | Detalhes |
@@ -238,8 +317,12 @@ ${linhasResumo.join('\n')}
 ## Lote (padrão do provedor)
 
 ${lote.map(([o, t]) => `- ${o ? 'OK' : '**FALHA**'}: ${t}`).join('\n')}
+
+## Painel do provedor (autenticador do provedor)
+
+${provedor.map(([o, t]) => `- ${o ? 'OK' : '**FALHA**'}: ${t}`).join('\n')}
 ${fora.length ? `\n## Roteadores fora do mapa\n\n${fora.map(([, r]) => `- ${r.roteador}: ${r.passos.map(([o, t]) => `${o ? 'OK' : 'FALHA'} ${t}`).join('; ')}`).join('\n')}\n` : ''}`);
-  const falhas = [...Object.values(resultados).flatMap((r) => r.passos), ...lote].filter(([o]) => !o).length;
+  const falhas = [...Object.values(resultados).flatMap((r) => r.passos), ...lote, ...provedor].filter(([o]) => !o).length;
   console.log(`\nRelatórios em docs/marcas-config/ e docs/MARCAS-CONFIGURACAO.md. ${falhas ? `${falhas} FALHA(S).` : 'Tudo OK.'}`);
   process.exit(falhas ? 1 : 0);
 })().catch((e) => { console.error(e); process.exit(1); });

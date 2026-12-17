@@ -169,7 +169,7 @@ module.exports = function rotasIntegracao(ctx) {
   rota('DELETE', `/api/integracao/provedores/${ID_PROVEDOR}`, async (req, res, m) => {
     exigirIntegracao(req);
     const ok = banco.remover(m[1]);
-    if (ok) { gravarClientes(m[1], null); gravarVinculos(m[1], null); guarda.registrar('provedor-excluido', { por: 'DMK Prisma', provedor: m[1] }); }
+    if (ok) { gravarClientes(m[1], null); gravarVinculos(m[1], null); ctx.autenticadorProvedor?.desligar(m[1]); guarda.registrar('provedor-excluido', { por: 'DMK Prisma', provedor: m[1] }); }
     enviar(res, ok ? 200 : 404, ok ? { ok } : { erro: 'Provedor não cadastrado no ACS.' });
   });
   // Nomes dos clientes na lista do provedor: { clientes: { "login.pppoe": "NOME", ... } } (substitui a lista)

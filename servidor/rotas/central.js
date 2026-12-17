@@ -74,7 +74,7 @@ module.exports = function rotasCentral(ctx) {
   rota('DELETE', '/api/central/provedores/([a-z0-9-]+)', async (req, res, m) => {
     const s = central(req);
     const ok = banco.remover(m[1]);
-    if (ok) { gravarVinculos(m[1], null); guarda.registrar('provedor-excluido', { por: s.nome, provedor: m[1] }); }
+    if (ok) { gravarVinculos(m[1], null); ctx.autenticadorProvedor?.desligar(m[1]); guarda.registrar('provedor-excluido', { por: s.nome, provedor: m[1] }); }
     enviar(res, ok ? 200 : 404, { ok });
   });
   rota('GET', '/api/central/provedores/([a-z0-9-]+)/roteadores', async (req, res, m) => {
