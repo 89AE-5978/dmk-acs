@@ -74,11 +74,18 @@ geral) ver e configurar tudo dos roteadores de todos os provedores e dos cliente
 confundir com outro "IGD", provedor sem autenticador não muda, ativação só pela Central, código errado, reusado e
 bloqueio, isolamento, provedor desativado, Central configurando PPPoE (com aviso), DNS, hora, Wi-Fi e reinício,
 parâmetros sem senha, cliente avulso, registro, segredos fora das respostas e dos arquivos); laboratório com
-GenieACS real; telas em PC e celular, claro e escuro.
+GenieACS real (`LAB_DESLOCAMENTO=200 node laboratorio/testar-marcas.js`: tudo OK, 7 modelos, Archer C20 reconhecido,
+isca C50 fora do mapa, Archer com 93 parâmetros e 7 senhas ocultas); prévia em PC (1366x768) e celular (375x812),
+claro e escuro, sem rolagem da página: ficha do roteador do provedor na Central (8 abas), Configurar, Parâmetros,
+código no Wi-Fi, aba Autenticador da Central, painel do provedor (Configurar, código, Padrões, Autenticador,
+ativação com QR). Ajustes vistos na prévia: botões do painel do provedor com rótulo curto no celular, colunas da
+aba Parâmetros, linha do modelo sem corte e texto da aba Roteadores da Central.
 **Pendente**: testar no Archer C20 real, um por vez e com o "sim" do usuário (confirmar os nomes X_TP_*; depois
 marcar "Testada em roteador real"); ativar o autenticador do STARNET pela Central quando a versão estiver no ar;
 conferir no real os caminhos de PPPoE, DNS e hora de cada modelo (no simulador são os TR-098/TR-181 padrão).
 Os clientes avulsos continuam mudando Wi-Fi e canal pela Central sem código a cada mudança (como antes).
+Na lista, o Archer C20 aparece como "IGD" (o ProductClass); mostrar o nome do modelo fica para outra versão.
+A ficha do cliente avulso não foi vista na prévia (o laboratório não tem avulso); ela está coberta pelo teste.
 
 
 ## 1.11.0 — configurar o roteador pelo painel (17/12/2026) — em validação

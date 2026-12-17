@@ -1,11 +1,12 @@
 # TP-Link EC220-G5 (TR-098)
 
 Relatório do teste da configuração pelo painel, gerado por `laboratorio/testar-marcas.js` em 2026-12-17
-(DMK ACS 1.11.0, GenieACS 1.2.16 real do laboratório, roteador **simulado**, dados fictícios).
+(DMK ACS 1.12.0, GenieACS 1.2.16 real do laboratório, roteador **simulado**, dados fictícios).
 
 - **Situação no mapa:** Não testada (alteração bloqueada no painel)
 - **Resultado no laboratório:** tudo certo
 - **Roteador testado:** TP-Link EC220-G5 (TPLAB0EC220, provedor starnet)
+- **Como o painel reconhece:** fabricante `tp-?link`, ProductClass `^EC220`
 
 ## Onde fica cada campo neste modelo
 
@@ -20,6 +21,11 @@ Relatório do teste da configuração pelo painel, gerado por `laboratorio/testa
 | Máscara da rede local | `InternetGatewayDevice.LANDevice.1.LANHostConfigManagement.IPInterface.1.IPInterfaceSubnetMask` |
 | DHCP: primeiro endereço | `InternetGatewayDevice.LANDevice.1.LANHostConfigManagement.MinAddress` |
 | DHCP: último endereço | `InternetGatewayDevice.LANDevice.1.LANHostConfigManagement.MaxAddress` |
+| Login PPPoE | `InternetGatewayDevice.WANDevice.1.WANConnectionDevice.1.WANPPPConnection.1.Username` |
+| Senha PPPoE | `InternetGatewayDevice.WANDevice.1.WANConnectionDevice.1.WANPPPConnection.1.Password` |
+| DNS entregue aos aparelhos | `InternetGatewayDevice.LANDevice.1.LANHostConfigManagement.DNSServers` |
+| Servidor de hora (NTP) | `InternetGatewayDevice.Time.NTPServer1` |
+| Fuso horário | `InternetGatewayDevice.Time.LocalTimeZone` |
 
 ## O que foi testado
 

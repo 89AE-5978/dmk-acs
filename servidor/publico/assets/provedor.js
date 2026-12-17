@@ -7,9 +7,9 @@
 
   DMK.iconesDaPagina();
   Tema.iniciar($('[data-tema]'));
-  $('[data-conectar]').innerHTML = `${ic('link')}<span>Conectar roteadores</span>`;
-  $('[data-padrao]').innerHTML = `${ic('etiqueta')}<span>Padrão de nomes</span>`;
-  $('[data-config]').innerHTML = `${ic('chip')}<span>Configuração</span>`;
+  $('[data-conectar]').innerHTML = `${ic('link')}<span class="so-pc">Conectar roteadores</span><span class="so-celular">Conectar</span>`;
+  $('[data-padrao]').innerHTML = `${ic('etiqueta')}<span class="so-pc">Padrão de nomes</span><span class="so-celular">Nomes</span>`;
+  $('[data-config]').innerHTML = `${ic('chip')}<span class="so-pc">Configuração</span><span class="so-celular">Configurar</span>`;
   $('[data-atualizar]').innerHTML = ic('atualizar');
   $('[data-ajuda]').innerHTML = ic('ajuda');
 

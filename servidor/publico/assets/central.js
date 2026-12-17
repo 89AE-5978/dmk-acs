@@ -222,7 +222,7 @@
       corpo.innerHTML = DMK.carregandoHtml();
       try {
         const rs = await api('GET', `../api/central/provedores/${p.id}/roteadores`);
-        corpo.innerHTML = `<p class="fraco">Clique num roteador para ver o inventário e, na aba Configurar, mudar acesso à tela, acesso remoto e rede local. Wi-Fi e reinício ficam com o provedor, no módulo dele.</p>${miniLista(rs, ['Nenhum roteador ainda', 'Quando os roteadores apontarem para o endereço do provedor, aparecem aqui.'])}`;
+        corpo.innerHTML = `<p class="fraco">Clique num roteador para ver e mudar tudo: Wi-Fi, canal, aparelhos, Configurar (acesso, rede local, PPPoE, DNS e hora) e todos os parâmetros. Cada mudança pede o código do seu autenticador.</p>${miniLista(rs, ['Nenhum roteador ainda', 'Quando os roteadores apontarem para o endereço do provedor, aparecem aqui.'])}`;
         for (const tr of corpo.querySelectorAll('[data-roteador]')) {
           const abrir = () => abrirInventario(rs.find((x) => x.id === tr.dataset.roteador), p);
           tr.addEventListener('click', abrir);
