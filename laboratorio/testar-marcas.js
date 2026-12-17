@@ -15,7 +15,7 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const seg = require('../servidor/lib/seguranca');
 const { MAPA } = require('../servidor/lib/mapa-marcas');
-const { CAMPOS } = require('../servidor/lib/config-roteador');
+const { CAMPOS, OPCOES } = require('../servidor/lib/config-roteador');
 
 const PAINEL = `http://127.0.0.1:${17580 + (Number(process.env.LAB_DESLOCAMENTO) || 0)}`;
 const DADOS = path.join(__dirname, 'dados');
@@ -134,11 +134,34 @@ function novaRede(ip) {
       if (c.ntpServidor.gravavel) v.ntpServidor = c.ntpServidor.valor === 'a.st1.ntp.br' ? 'b.st1.ntp.br' : 'a.st1.ntp.br';
       if (c.fuso.gravavel) v.fuso = c.fuso.valor === '-04:00' ? '-03:00' : '-04:00';
       if (c.pppoeSenha.gravavel) v.pppoeSenha = `ppp-${crypto.randomBytes(4).toString('hex')}`;
+      // 1.13.0: concessão do DHCP, VLAN, IPv6, UPnP e rádios do Wi-Fi (largura, modo, segurança, nome visível)
+      if (c.dhcpConcessao.gravavel) v.dhcpConcessao = c.dhcpConcessao.valor === 43200 ? 86400 : 43200;
+      if (c.wanVlan.gravavel) {
+        v.wanVlan = c.wanVlan.valor === 101 ? 100 : 101;
+        const x = await pedir('POST', URL_R(prov, r.id), { valores: { wanVlan: v.wanVlan }, previa: true });
+        passo(x.status === 400 && x.json.confirmar === 'wan', `mudar a VLAN pede o aviso antes: ${x.json && x.json.erro}`);
+      }
+      for (const k of ['wanIpv6', 'upnp', 'wifi24Visivel', 'wifi5Visivel']) if (c[k].gravavel) v[k] = !c[k].valor;
+      for (const x of d.campos.filter((y) => y.tipo === 'lista' && y.gravavel)) {
+        const outra = x.opcoes.find((o) => o !== x.valor);
+        if (outra) v[x.id] = outra;
+        // Opção que o modelo não tem na tradução: recusada pelo painel, antes de ir ao roteador
+        const todas = CAMPOS.find((y) => y.id === x.id).opcoes.map(([o]) => o);
+        const fora = todas.find((o) => !x.opcoes.includes(o));
+        if (fora) {
+          const y = await pedir('POST', URL_R(prov, r.id), { valores: { [x.id]: fora }, confirmarWifi: true, previa: true });
+          passo(y.status === 400 && y.json.campo === x.id, `opção que o modelo não tem recusada (${x.id} = ${fora}): ${y.json && y.json.erro}`);
+        }
+      }
+      if (Object.keys(v).some((k) => /^wifi/.test(k))) {
+        const x = await pedir('POST', URL_R(prov, r.id), { valores: Object.fromEntries(Object.entries(v).filter(([k]) => /^wifi/.test(k))), previa: true });
+        passo(x.status === 400 && x.json.confirmar === 'wifi', `mudar o rádio do Wi-Fi pede o aviso antes: ${x.json && x.json.erro}`);
+      }
       if (c.pppoeUsuario.gravavel) {
         const x = await pedir('POST', URL_R(prov, r.id), { valores: { pppoeUsuario: `${c.pppoeUsuario.valor}.novo` }, previa: true });
         passo(x.status === 400 && x.json.confirmar === 'wan', `mudar o login PPPoE pede o aviso antes: ${x.json && x.json.erro}`);
       }
-      const flags = { confirmarLan: true, confirmarRemoto: true, confirmarWan: true };
+      const flags = { confirmarLan: true, confirmarRemoto: true, confirmarWan: true, confirmarWifi: true };
       const pv = await pedir('POST', URL_R(prov, r.id), { valores: v, ...flags, previa: true });
       passo(pv.status === 200, `prévia: ${pv.status === 200 ? pv.json.previa.map((x) => x.campo).join(', ') : pv.json && pv.json.erro}`);
       if (pv.status !== 200) continue;
@@ -169,20 +192,27 @@ function novaRede(ip) {
   lote.push([pad.status === 201, `padrão "rede local 192.168.77.1/24" criado: ${pad.status}`]);
   const rsSt = (await pedir('GET', '/api/central/provedores/starnet/roteadores')).json;
   const idDe = (modelo) => (rsSt.find((x) => x.modelo === modelo) || {}).id;
-  async function rodar(modelos, esperado) {
+  async function rodar(modelos, esperado, padrao = pad, extra = {}) {
     const ids = modelos.map(idDe);
-    const ver = await pedir('POST', `${PAD}/${pad.json.id}/verificar`, { roteadores: ids });
+    const ver = await pedir('POST', `${PAD}/${padrao.json.id}/verificar`, { roteadores: ids });
     if (!Array.isArray(ver.json)) { lote.push([false, `pré-verificação ${modelos.join(' → ')}: ${ver.status} ${ver.json && ver.json.erro}`]); return; }
     lote.push([true, `pré-verificação ${modelos.join(' → ')}: ${ver.json.map((x, i) => `${modelos[i]} ${x.pronto ? 'pronto' : `não (${x.mensagem})`}`).join('; ')}`]);
-    const a = await pedir('POST', `${PAD}/${pad.json.id}/aplicar`, { roteadores: ids, confirmarLan: true, codigo: await codigo() });
+    const a = await pedir('POST', `${PAD}/${padrao.json.id}/aplicar`, { roteadores: ids, confirmarLan: true, ...extra, codigo: await codigo() });
     if (a.status !== 202) { lote.push([false, `lote não começou: ${a.json && a.json.erro}`]); return; }
     let l = a.json;
     for (let i = 0; i < 120 && l.estado === 'andamento'; i++) { await esperar(1000); l = (await pedir('GET', `/api/central/provedores/starnet/lotes/${a.json.id}`)).json; }
     const estados = l.itens.map((x) => x.estado);
-    lote.push([JSON.stringify(estados) === JSON.stringify(esperado), `lote ${modelos.join(' → ')}: ${l.estado}; ${l.itens.map((x, i) => `${modelos[i]} ${x.rotulo}`).join(', ')}${l.mensagem ? ` — ${l.mensagem}` : ''}`]);
+    lote.push([estados.length === esperado.length && estados.every((x, i) => [].concat(esperado[i]).includes(x)), `lote ${modelos.join(' → ')}: ${l.estado}; ${l.itens.map((x, i) => `${modelos[i]} ${x.rotulo}`).join(', ')}${l.mensagem ? ` — ${l.mensagem}` : ''}`]);
   }
   await rodar(['H199A', 'EG8145V5', 'W4-300F'], ['confirmada', 'confirmada', 'confirmada']);
   await rodar(['H199A', 'EC220-G5', 'EG8145V5'], ['sem-mudanca', 'erro', 'nao-enviado']);
+  // 1.13.0: padrão do Wi-Fi 5 GHz (WPA2 e 80 MHz). Pede o aviso do rádio; o W4-300F (só 2,4 GHz) para o lote.
+  for (const p of existentes.filter((x) => x.nome === 'Laboratório: Wi-Fi 5 GHz')) await pedir('DELETE', `${PAD}/${p.id}`, { codigo: await codigo() });
+  const padW = await pedir('POST', PAD, { nome: 'Laboratório: Wi-Fi 5 GHz', valores: { wifi5Seguranca: 'wpa2', wifi5Largura: '80' }, codigo: await codigo() });
+  lote.push([padW.status === 201, `padrão "Wi-Fi 5 GHz: WPA2 e 80 MHz" criado: ${padW.status}`]);
+  const semAviso = await pedir('POST', `${PAD}/${padW.json.id}/aplicar`, { roteadores: [idDe('F6600P')], previa: true });
+  lote.push([semAviso.status === 400 && semAviso.json.confirmar === 'wifi', `lote do Wi-Fi sem o aviso: recusado (${semAviso.json && semAviso.json.erro})`]);
+  await rodar(['F6600P', 'W6-1500', 'W4-300F'], [['confirmada', 'sem-mudanca'], ['confirmada', 'sem-mudanca'], 'erro'], padW, { confirmarWifi: true });
   for (const [ok, t] of lote) console.log(`${ok ? 'ok ' : 'FALHA'} lote: ${t}`);
 
 
@@ -212,8 +242,16 @@ function novaRede(ip) {
       // Antes de ativar: vê e confere, não muda
       const d0 = (await pedirP('GET', URL_P(archer.id))).json;
       ok(d0.mapa && d0.mapa.id === 'tplink-archer-c20-v5', `Archer C20 reconhecido pelo painel do provedor: ${d0.mapa ? d0.mapa.marca + ' ' + d0.mapa.modelo : 'fora do mapa'} (${d0.roteador.produto}, ${d0.roteador.nomeModelo}, ${d0.roteador.hardware})`);
+      for (const [serial, id] of [['ITBS6LAB0001', 'intelbras-w6-1500'], ['ZTEXLAB00066', 'zte-f6600p']]) {
+        const x = rs.find((y) => y.serial === serial);
+        const dx = x ? (await pedirP('GET', URL_P(x.id))).json : null;
+        const wifi = dx ? dx.campos.filter((y) => /^wifi/.test(y.id) && y.mapeado).length : 0;
+        ok(dx && dx.mapa && dx.mapa.id === id && wifi >= 6, `${id} reconhecido pelo painel do provedor, com ${wifi} campos de Wi-Fi`);
+      }
       const di = (await pedirP('GET', URL_P(isca.id))).json;
       ok(!di.mapa, `isca "IGD" (${di.roteador.nomeModelo}, ${di.roteador.hardware}) fora do mapa`);
+      // Rodada repetida no mesmo laboratório: começa com o autenticador do provedor desligado
+      if ((await pedir('GET', '/api/central/provedores/starnet/autenticador')).json.ativo) await pedir('DELETE', '/api/central/provedores/starnet/autenticador', { codigo: await codigo() });
       const semAut = await pedirP('POST', URL_P(archer.id), { valores: { acessoUsuario: 'suporte.prov' }, codigo: '123456' });
       ok(semAut.status === 403 && semAut.json.semAutenticador, `sem autenticador do provedor: mudança recusada (${semAut.status})`);
       // Ativação: Central gera, provedor cadastra
@@ -263,8 +301,10 @@ function novaRede(ip) {
     const ok = r ? r.passos.every(([o]) => o) : null;
     const tabela = CAMPOS.map((c) => {
       const cam = m.caminhos[c.id];
-      const txt = !cam ? 'não mapeado' : typeof cam === 'string' ? `\`${cam}\`` : `de \`${cam.inicio}\` até \`${cam.fim}\``;
-      return `| ${c.rotulo} | ${txt} |`;
+      const txt = !cam ? 'não mapeado' : typeof cam === 'string' ? `\`${cam}\`` : cam.inicio ? `de \`${cam.inicio}\` até \`${cam.fim}\`` : Object.values(cam).map((x) => `\`${x}\``).join(' + ');
+      const tr = (m.traducao || {})[c.id];
+      const ops = tr ? ` (${Object.entries(tr).map(([k, x]) => `${(c.opcoes.find(([o]) => o === k) || [])[1] || k} = ${typeof x === 'object' ? Object.values(x).join('+') : x}`).join('; ')})` : '';
+      return `| ${c.rotulo} | ${txt}${ops} | ${!cam ? '' : (m.hipoteses || []).includes(c.id) ? 'hipótese' : 'fonte'} |`;
     }).join('\n');
     const passos = r ? r.passos.map(([o, t]) => `- ${o ? 'OK' : '**FALHA**'}: ${t}`).join('\n') : '- Não há roteador simulado deste modelo no laboratório.';
     fs.writeFileSync(path.join(pasta, `${m.id}.md`), `# ${m.marca} ${m.modelo} (${m.dados})
@@ -275,12 +315,12 @@ Relatório do teste da configuração pelo painel, gerado por \`laboratorio/test
 - **Situação no mapa:** ${sit.rotuloSituacao}${sit.liberado ? '' : ' (alteração bloqueada no painel)'}
 - **Resultado no laboratório:** ${ok === null ? 'sem teste (não há perfil no simulador)' : ok ? 'tudo certo' : 'com falhas (ver abaixo)'}
 - **Roteador testado:** ${r ? r.roteador : '—'}
-- **Como o painel reconhece:** fabricante \`${m.fabricante.source}\`, ProductClass \`${m.produto.source}\`${m.nomeModelo ? `, modelo (DeviceInfo.ModelName) \`${m.nomeModelo.source}\`` : ''}${m.hardware ? `, hardware (DeviceInfo.HardwareVersion) \`${m.hardware.source}\`` : ''}
+- **Como o painel reconhece:** fabricante \`${m.fabricante.source}\` e ${(m.reconhecer || [m]).map((f) => `ProductClass \`${f.produto.source}\`${f.nomeModelo ? ` + modelo (DeviceInfo.ModelName) \`${f.nomeModelo.source}\`` : ''}${f.hardware ? ` + hardware (DeviceInfo.HardwareVersion) \`${f.hardware.source}\`` : ''}`).join(', ou ')}
 
 ## Onde fica cada campo neste modelo
 
-| Campo | Caminho TR-069 |
-|---|---|
+| Campo | Caminho TR-069 (opções: painel = roteador) | Origem do nome |
+|---|---|---|
 ${tabela}
 
 ## O que foi testado
@@ -308,7 +348,8 @@ Gerado por \`laboratorio/testar-marcas.js\` em ${HOJE} (DMK ACS ${VERSAO}). Rote
 
 "Testada no simulador" prova que o painel lê, valida, envia e confere pela leitura usando os caminhos do
 mapa. **Não prova** que o firmware real usa esses nomes: os caminhos de fabricante (X_HW_*, X_ZTE-COM_*, X_TP_*) são
-hipóteses a confirmar no equipamento real antes de marcar "Testada em roteador real".
+hipóteses a confirmar no equipamento real antes de marcar "Testada em roteador real". Os da linha Wi-Force da
+Intelbras (X_ITBS_*) vêm do manual TR-069 oficial; cada relatório diz, campo a campo, o que é fonte e o que é hipótese.
 
 | Marca e modelo | Dados | Situação | Campos no mapa | Laboratório | Detalhes |
 |---|---|---|---|---|---|

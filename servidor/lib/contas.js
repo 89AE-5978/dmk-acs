@@ -14,6 +14,18 @@ const { Erro400 } = require('./armazenamento');
 const seg = require('./seguranca');
 
 const USUARIO = /^[a-z0-9][a-z0-9._-]{2,31}$/;
+/** 1.13.0: cada cliente avulso tem direito a 1 até 5 roteadores (escolhido pela Central). */
+const LIMITE_MAX = 5;
+function lerLimite(v) {
+  const n = Number(v);
+  if (!Number.isInteger(n) || n < 1 || n > LIMITE_MAX) throw new Erro400(`Escolha de 1 a ${LIMITE_MAX} roteadores para o cliente.`, 'limiteRoteadores');
+  return n;
+}
+/**
+ * Limite que vale para o cliente. Cadastro antigo (sem o campo): o número de roteadores que ele já tem
+ * (de 1 a 5), para nenhum roteador que já funcionava ficar de fora.
+ */
+const limiteDe = (c, total = 0) => c.limiteRoteadores || Math.min(LIMITE_MAX, Math.max(1, total));
 
 function criarContas(pastaDados) {
   const arquivo = path.join(pastaDados, 'contas.json');
@@ -90,7 +102,8 @@ function criarContas(pastaDados) {
         do { codigo = seg.aleatorio(6); } while (d.avulsos.some((c) => c.codigo === codigo));
         const senhaInicial = `${seg.aleatorio(4)}-${seg.aleatorio(4)}`;   // provisória: o cliente troca no app
         const agora = new Date().toISOString();
-        const c = { codigo, nome, telefone, email, usuario: u, senhaHash: seg.hashSenha(senhaInicial), trocarSenha: true, ativo: true, falhas: 0, bloqueadoAte: 0, nivelBloqueio: 0, criadoEm: agora, atualizadoEm: agora, ultimoAcesso: '' };
+        const limiteRoteadores = entrada.limiteRoteadores == null || entrada.limiteRoteadores === '' ? 1 : lerLimite(entrada.limiteRoteadores);
+        const c = { codigo, nome, telefone, email, usuario: u, limiteRoteadores, senhaHash: seg.hashSenha(senhaInicial), trocarSenha: true, ativo: true, falhas: 0, bloqueadoAte: 0, nivelBloqueio: 0, criadoEm: agora, atualizadoEm: agora, ultimoAcesso: '' };
         d.avulsos.push(c);
         return { cliente: c, senhaInicial };
       });
@@ -118,6 +131,7 @@ function criarContas(pastaDados) {
         if (entrada.usuario != null && normUsuario(entrada.usuario) !== c.usuario) {
           const u = normUsuario(entrada.usuario); validarUsuario(u, d, c); c.usuario = u;
         }
+        if (entrada.limiteRoteadores != null && entrada.limiteRoteadores !== '') c.limiteRoteadores = lerLimite(entrada.limiteRoteadores);
         if (typeof entrada.ativo === 'boolean') c.ativo = entrada.ativo;
         c.atualizadoEm = new Date().toISOString();
         return c;
@@ -155,4 +169,4 @@ function avulsoPublico(c) {
   return { ...resto, bloqueado: !!seg.contaBloqueada(c) };
 }
 
-module.exports = { criarContas, avulsoPublico };
+module.exports = { criarContas, avulsoPublico, limiteDe, LIMITE_MAX };

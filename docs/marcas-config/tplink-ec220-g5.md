@@ -1,31 +1,43 @@
 # TP-Link EC220-G5 (TR-098)
 
 Relatório do teste da configuração pelo painel, gerado por `laboratorio/testar-marcas.js` em 2026-12-17
-(DMK ACS 1.12.0, GenieACS 1.2.16 real do laboratório, roteador **simulado**, dados fictícios).
+(DMK ACS 1.13.0, GenieACS 1.2.16 real do laboratório, roteador **simulado**, dados fictícios).
 
 - **Situação no mapa:** Não testada (alteração bloqueada no painel)
 - **Resultado no laboratório:** tudo certo
 - **Roteador testado:** TP-Link EC220-G5 (TPLAB0EC220, provedor starnet)
-- **Como o painel reconhece:** fabricante `tp-?link`, ProductClass `^EC220`
+- **Como o painel reconhece:** fabricante `tp-?link` e ProductClass `^EC220`
 
 ## Onde fica cada campo neste modelo
 
-| Campo | Caminho TR-069 |
-|---|---|
-| Usuário da tela do roteador | não mapeado |
-| Senha da tela do roteador | não mapeado |
-| Acesso remoto | `InternetGatewayDevice.UserInterface.RemoteAccess.Enable` |
-| Porta do acesso remoto | `InternetGatewayDevice.UserInterface.RemoteAccess.Port` |
-| Origem liberada | não mapeado |
-| IP do roteador na rede local | `InternetGatewayDevice.LANDevice.1.LANHostConfigManagement.IPInterface.1.IPInterfaceIPAddress` |
-| Máscara da rede local | `InternetGatewayDevice.LANDevice.1.LANHostConfigManagement.IPInterface.1.IPInterfaceSubnetMask` |
-| DHCP: primeiro endereço | `InternetGatewayDevice.LANDevice.1.LANHostConfigManagement.MinAddress` |
-| DHCP: último endereço | `InternetGatewayDevice.LANDevice.1.LANHostConfigManagement.MaxAddress` |
-| Login PPPoE | `InternetGatewayDevice.WANDevice.1.WANConnectionDevice.1.WANPPPConnection.1.Username` |
-| Senha PPPoE | `InternetGatewayDevice.WANDevice.1.WANConnectionDevice.1.WANPPPConnection.1.Password` |
-| DNS entregue aos aparelhos | `InternetGatewayDevice.LANDevice.1.LANHostConfigManagement.DNSServers` |
-| Servidor de hora (NTP) | `InternetGatewayDevice.Time.NTPServer1` |
-| Fuso horário | `InternetGatewayDevice.Time.LocalTimeZone` |
+| Campo | Caminho TR-069 (opções: painel = roteador) | Origem do nome |
+|---|---|---|
+| Usuário da tela do roteador | não mapeado |  |
+| Senha da tela do roteador | não mapeado |  |
+| Acesso remoto | `InternetGatewayDevice.UserInterface.RemoteAccess.Enable` | fonte |
+| Porta do acesso remoto | `InternetGatewayDevice.UserInterface.RemoteAccess.Port` | fonte |
+| Origem liberada | não mapeado |  |
+| IP do roteador na rede local | `InternetGatewayDevice.LANDevice.1.LANHostConfigManagement.IPInterface.1.IPInterfaceIPAddress` | fonte |
+| Máscara da rede local | `InternetGatewayDevice.LANDevice.1.LANHostConfigManagement.IPInterface.1.IPInterfaceSubnetMask` | fonte |
+| DHCP: primeiro endereço | `InternetGatewayDevice.LANDevice.1.LANHostConfigManagement.MinAddress` | fonte |
+| DHCP: último endereço | `InternetGatewayDevice.LANDevice.1.LANHostConfigManagement.MaxAddress` | fonte |
+| DHCP: tempo de concessão (segundos) | não mapeado |  |
+| Login PPPoE | `InternetGatewayDevice.WANDevice.1.WANConnectionDevice.1.WANPPPConnection.1.Username` | fonte |
+| Senha PPPoE | `InternetGatewayDevice.WANDevice.1.WANConnectionDevice.1.WANPPPConnection.1.Password` | fonte |
+| VLAN da internet | não mapeado |  |
+| IPv6 na internet | não mapeado |  |
+| Largura do canal (2,4 GHz) | não mapeado |  |
+| Modo do Wi-Fi (2,4 GHz) | não mapeado |  |
+| Segurança (2,4 GHz) | não mapeado |  |
+| Nome da rede visível (2,4 GHz) | não mapeado |  |
+| Largura do canal (5 GHz) | não mapeado |  |
+| Modo do Wi-Fi (5 GHz) | não mapeado |  |
+| Segurança (5 GHz) | não mapeado |  |
+| Nome da rede visível (5 GHz) | não mapeado |  |
+| DNS entregue aos aparelhos | `InternetGatewayDevice.LANDevice.1.LANHostConfigManagement.DNSServers` | fonte |
+| Servidor de hora (NTP) | `InternetGatewayDevice.Time.NTPServer1` | fonte |
+| Fuso horário | `InternetGatewayDevice.Time.LocalTimeZone` | fonte |
+| UPnP (portas abertas pelos aparelhos) | não mapeado |  |
 
 ## O que foi testado
 

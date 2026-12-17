@@ -8,14 +8,14 @@
  *
  *   GET    .../roteadores/:id/config              campos, valores atuais (sem senha) e comandos
  *   POST   .../roteadores/:id/config/ler          pede ao roteador a leitura dos campos do mapa
- *   POST   .../roteadores/:id/config              { valores, confirmarLan?, confirmarRemoto?, confirmarWan?, codigo }
+ *   POST   .../roteadores/:id/config              { valores, confirmarLan?, confirmarRemoto?, confirmarWan?, confirmarWifi?, codigo }
  *          (nos POST/PUT de mudança, previa: true só confere e devolve o que mudaria, sem código)
  *   GET    .../padroes                            padrões do provedor (sem senha)
  *   POST   .../padroes                            { nome, valores, codigo }
  *   PUT    .../padroes/:id                        { nome, valores, codigo }  (senha vazia = manter)
  *   DELETE .../padroes/:id                        { codigo }
  *   POST   .../padroes/:id/verificar              { roteadores }  (não envia nada)
- *   POST   .../padroes/:id/aplicar                { roteadores, confirmarLan?, confirmarRemoto?, codigo }
+ *   POST   .../padroes/:id/aplicar                { roteadores, confirmarLan?, confirmarRemoto?, confirmarWifi?, codigo }
  *   GET    .../lotes/:lote                        andamento do lote
  *
  * Só na Central:
@@ -129,7 +129,7 @@ module.exports = function rotasConfig(ctx) {
       const id = await roteador(p, m[2]);
       const d = await lerCorpo(req);
       if (!d.valores || typeof d.valores !== 'object') throw new Erro400('Nada para alterar.');
-      const opcoes = { dono: p.id, id, valores: d.valores, confirmarLan: d.confirmarLan === true, confirmarRemoto: d.confirmarRemoto === true, confirmarWan: d.confirmarWan === true };
+      const opcoes = { dono: p.id, id, valores: d.valores, confirmarLan: d.confirmarLan === true, confirmarRemoto: d.confirmarRemoto === true, confirmarWan: d.confirmarWan === true, confirmarWifi: d.confirmarWifi === true };
       const onde = p.chave ? { avulso: p.id.slice(7) } : { provedor: p.id };
       // Erro de valor ou aviso pendente: antes de gastar o código do autenticador. previa: só confere.
       const mudancas = await config.conferirPedido(opcoes);
@@ -199,11 +199,11 @@ module.exports = function rotasConfig(ctx) {
       const { s, p } = entrar(req, m[1]);
       const d = await lerCorpo(req);
       const ids = await idsDoProvedor(p, d.roteadores);
-      config.conferirLote({ dono: p.id, padraoId: m[2], ids, confirmarLan: d.confirmarLan === true, confirmarRemoto: d.confirmarRemoto === true });
+      config.conferirLote({ dono: p.id, padraoId: m[2], ids, confirmarLan: d.confirmarLan === true, confirmarRemoto: d.confirmarRemoto === true, confirmarWifi: d.confirmarWifi === true });
       if (d.previa === true) return enviar(res, 200, { previa: true });
       const por = confirmar(req, s, p, d.codigo);
       const l = config.aplicarPadrao({
-        dono: p.id, por, padraoId: m[2], ids, confirmarLan: d.confirmarLan === true, confirmarRemoto: d.confirmarRemoto === true,
+        dono: p.id, por, padraoId: m[2], ids, confirmarLan: d.confirmarLan === true, confirmarRemoto: d.confirmarRemoto === true, confirmarWifi: d.confirmarWifi === true,
         aoTerminar: (x) => guarda.registrar('config-lote-fim', { por, via, provedor: p.id, padrao: x.padrao, estado: x.estado, roteadores: x.itens.map((i) => `${i.roteador}: ${i.estado}`) }),
       });
       guarda.registrar('config-lote', { por, via, provedor: p.id, padrao: l.padrao, roteadores: ids.length });

@@ -35,7 +35,7 @@ const crypto = require('node:crypto');
 const { criarNbi } = require('./lib/nbi');
 const { criarArmazenamento, Erro400 } = require('./lib/armazenamento');
 const { criarSessoes } = require('./lib/sessao');
-const { criarContas } = require('./lib/contas');
+const { criarContas, limiteDe } = require('./lib/contas');
 const seg = require('./lib/seguranca');
 const scripts = require('./lib/scripts-genieacs');
 const inventarioGenie = require('./lib/inventario-genieacs');
@@ -224,6 +224,7 @@ function paraTela(doc, clientes = {}, vinculos = {}) {
     canal24: lerCanal(valor(doc, 'VirtualParameters.dmk_canal_24')),
     canal5: lerCanal(valor(doc, 'VirtualParameters.dmk_canal_5')),
     ligadoDesde: ligadoDesde(doc),
+    registrado: doc._registered ? new Date(doc._registered).toISOString() : '',
     ultimoContato: ultimo ? ultimo.toISOString() : '',
     online: !!ultimo && Date.now() - ultimo.getTime() < CFG.onlineMin * 60e3,
   };
@@ -268,6 +269,26 @@ async function roteadoresDaChave(chave, clientes = lerClientes(), vinculos = {},
   if (!chave) return [];
   const docs = await nbi.dispositivos({ _tags: chave }, PROJECAO);
   return comPrincipais(docs.map((d) => paraTela(d, clientes, vinculos)), dono);
+}
+
+/**
+ * Roteadores de um cliente avulso (1.13.0), do mais antigo para o mais novo (_registered = primeiro contato
+ * com o ACS). Os primeiros, até o limite do cliente (1 a 5), ficam "liberados"; os que passam do limite
+ * aparecem na Central como "acima do limite" e ficam fora do app até a Central aumentar o limite.
+ */
+async function roteadoresDoAvulso(c) {
+  const lista = await roteadoresDaChave(chaveAvulso(c.codigo), {}, {}, `avulso:${c.codigo}`);
+  lista.sort((a, b) => String(a.registrado).localeCompare(String(b.registrado)) || String(a.id).localeCompare(String(b.id)));
+  const limite = limiteDe(c, lista.length);
+  lista.forEach((r, i) => { r.posicao = i + 1; r.liberado = i < limite; });
+  return { roteadores: lista, limite, total: lista.length };
+}
+/** Roteador do cliente avulso que o app pode usar: da conta dele e dentro do limite. */
+async function roteadorLiberadoDoAvulso(c, id) {
+  const rid = await roteadorDaChave(chaveAvulso(c.codigo), id);
+  const { roteadores, limite } = await roteadoresDoAvulso(c);
+  if (!roteadores.some((r) => r.id === rid && r.liberado)) throw Object.assign(new Error(`Este roteador passou do limite do seu cadastro (${limite} roteador${limite > 1 ? 'es' : ''}). Fale com a DMK para liberar.`), { status: 403 });
+  return rid;
 }
 
 /** Confere que o roteador tem MESMO essa marca antes de qualquer comando. */
@@ -482,7 +503,7 @@ function origemConfere(req) {
 const ctx = {
   CFG, VERSAO, log, nbi, banco, contas, guarda, sessoes, seg, scripts, estadoAcs, Erro400,
   rota, enviar, arquivo, lerCorpo, ipDe, cookie, definirCookie, exigirSessao, lerSegredo, codigoPrimeiroAcesso,
-  roteadoresDaChave, roteadorDaChave, validarWifi, trocarWifi, comPrincipais, marcarPrincipais, reiniciar, lerAgora, paraTela, lerClientes, gravarClientes, PROJECAO,
+  roteadoresDaChave, roteadorDaChave, roteadoresDoAvulso, roteadorLiberadoDoAvulso, validarWifi, trocarWifi, comPrincipais, marcarPrincipais, reiniciar, lerAgora, paraTela, lerClientes, gravarClientes, PROJECAO,
   lerVinculos, gravarVinculos, macNormal, valor,
   validarCanal, trocarCanal, lerAparelhos, canalAtual, redesWifi, atualizacao,
   enderecoAvulso, chaveAvulso, chaveProvedor,

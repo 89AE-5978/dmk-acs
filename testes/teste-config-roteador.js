@@ -41,6 +41,7 @@ function montar(id, tag, fab, prod, plano, { somenteLeitura = [] } = {}) {
 }
 const LAN = 'InternetGatewayDevice.LANDevice.1.LANHostConfigManagement';
 const UI = 'InternetGatewayDevice.UserInterface';
+const RI = 'InternetGatewayDevice.WANDevice.1.WANConnectionDevice.1.WANIPConnection.1.X_ITBS_Remote';
 const zte = (id, tag) => montar(id, tag, 'ZTE', 'H199A', {
   'InternetGatewayDevice.DeviceInfo.SoftwareVersion': 'V9',
   [`${UI}.X_ZTE-COM_WebUserInfo.AdminName`]: 'admin', [`${UI}.X_ZTE-COM_WebUserInfo.AdminPassword`]: '',
@@ -54,10 +55,11 @@ const DISP = [
   zte('Z-1', ST), zte('Z-2', ST), zte('Z-3', ST), zte('Z-4', ST), zte('Z-FILA', ST),
   montar('W-1', ST, 'Intelbras', 'W4-300F', {
     'InternetGatewayDevice.DeviceInfo.SoftwareVersion': '1.33.19',
-    [`${UI}.RemoteAccess.Enable`]: false, [`${UI}.RemoteAccess.Port`]: 80,
+    // 1.13.0: linha Wi-Force (manual Intelbras); usuário/senha da tela ainda não lidos deste roteador
+    [`${RI}.WanAccessEnable`]: false, [`${RI}.WanAccessPort`]: 80,
     [`${LAN}.IPInterface.1.IPInterfaceIPAddress`]: '10.0.0.1', [`${LAN}.IPInterface.1.IPInterfaceSubnetMask`]: '255.255.255.0',
     [`${LAN}.MinAddress`]: '10.0.0.100', [`${LAN}.MaxAddress`]: '10.0.0.200',
-  }, { somenteLeitura: [`${UI}.RemoteAccess.Port`] }),
+  }, { somenteLeitura: [`${RI}.WanAccessPort`] }),
   montar('T-1', ST, 'TP-Link', 'EC220-G5', { 'InternetGatewayDevice.DeviceInfo.SoftwareVersion': '1.0', [`${UI}.RemoteAccess.Enable`]: false }),
   montar('U-1', ST, 'Marca Nova', 'XYZ-1', { 'InternetGatewayDevice.DeviceInfo.SoftwareVersion': '1.0' }),
   montar('E-1', EX, 'Exemplo Networks', 'EX-BE9000', {
@@ -169,7 +171,7 @@ const nbiFalsa = http.createServer((req, res) => {
   const tp = r.json.find((x) => x.id === 'tplink-ec220-g5');
   assert.equal(tp.situacao, 'nao-testada'); assert.equal(tp.liberado, false);
   const w4 = r.json.find((x) => x.id === 'intelbras-w4-300f');
-  assert.ok(!w4.campos.includes('acessoSenha'), 'W4-300F sem campo de senha no mapa');
+  assert.ok(w4.campos.includes('acessoSenha') && w4.campos.includes('upnp'), 'W4-300F com a conta da tela e o UPnP do manual Wi-Force');
   console.log('ok  mapa por marca e modelo (situação, campos por modelo)');
 
   // ------------------------------------------------ 2) leitura da tela de um roteador (sem senha)
@@ -264,11 +266,11 @@ const nbiFalsa = http.createServer((req, res) => {
   r = await semCodigo('Z-1', { remotoLigado: true, acessoSenha: SENHA_TELA });
   assert.equal(r.json.confirmar, 'remoto', 'ligar o acesso remoto pede o aviso');
   r = await semCodigo('W-1', { remotoLigado: true }, { confirmarRemoto: true });
-  assert.match(r.json.erro, /não tem o campo de senha/, 'modelo sem senha no mapa não liga o acesso remoto');
+  assert.equal(r.json.campo, 'acessoSenha', 'sem senha forte (nem lida do roteador) o acesso remoto não liga');
   r = await semCodigo('W-1', { remotoPorta: 8081 });
   assert.match(r.json.erro, /somente leitura/);
   r = await semCodigo('W-1', { acessoUsuario: 'suporte' });
-  assert.match(r.json.erro, /não tem esse campo no mapa/);
+  assert.match(r.json.erro, /ainda não informou esse campo/);
   r = await semCodigo('Z-1', { remotoOrigem: 'abc' });
   assert.equal(r.json.campo, 'remotoOrigem');
   r = await semCodigo('Z-1', { campoInventado: 1 });

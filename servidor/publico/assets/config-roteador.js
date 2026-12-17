@@ -13,8 +13,22 @@
     acessoUsuario: 'Usuário da tela', acessoSenha: 'Senha da tela', remotoLigado: 'Acesso remoto', remotoPorta: 'Porta remota',
     remotoOrigem: 'Origem liberada', lanIp: 'IP da rede local', lanMascara: 'Máscara', dhcpInicio: 'DHCP início', dhcpFim: 'DHCP fim',
     pppoeUsuario: 'Login PPPoE', pppoeSenha: 'Senha PPPoE', dnsLan: 'DNS', ntpServidor: 'Servidor de hora', fuso: 'Fuso',
+    // 1.13.0
+    dhcpConcessao: 'Concessão DHCP', wanVlan: 'VLAN', wanIpv6: 'IPv6', upnp: 'UPnP',
+    wifi24Largura: 'Largura 2,4 GHz', wifi24Modo: 'Modo 2,4 GHz', wifi24Seguranca: 'Segurança 2,4 GHz', wifi24Visivel: 'Nome visível 2,4 GHz',
+    wifi5Largura: 'Largura 5 GHz', wifi5Modo: 'Modo 5 GHz', wifi5Seguranca: 'Segurança 5 GHz', wifi5Visivel: 'Nome visível 5 GHz',
   };
-  const GRUPOS = { acesso: ['Acesso à tela do roteador', 'cadeado'], remoto: ['Acesso remoto', 'ip'], lan: ['Rede local e DHCP', 'roteador'], wan: ['Internet (PPPoE)', 'link'], servicos: ['DNS e hora', 'relogio'] };
+  const GRUPOS = { acesso: ['Acesso à tela do roteador', 'cadeado'], remoto: ['Acesso remoto', 'ip'], lan: ['Rede local e DHCP', 'roteador'], wan: ['Internet (PPPoE e VLAN)', 'link'], wifi24: ['Wi-Fi 2,4 GHz (rede principal)', 'wifi'], wifi5: ['Wi-Fi 5 GHz (rede principal)', 'wifi'], servicos: ['DNS, hora e UPnP', 'relogio'] };
+  // Opções dos campos "lista" (as mesmas do servidor; cada modelo aceita só as que o mapa dele traduz)
+  const OPCOES = {
+    largura24: [['20', '20 MHz'], ['40', '40 MHz'], ['auto', '20/40 MHz automática']],
+    largura5: [['20', '20 MHz'], ['40', '40 MHz'], ['80', '80 MHz'], ['160', '160 MHz'], ['auto', 'Automática']],
+    modo24: [['bgn', 'b/g/n (Wi-Fi 4)'], ['bgnax', 'b/g/n/ax (Wi-Fi 6)']],
+    modo5: [['anac', 'a/n/ac (Wi-Fi 5)'], ['anacax', 'a/n/ac/ax (Wi-Fi 6)']],
+    seguranca: [['wpa2', 'WPA2 (AES)'], ['wpa2-wpa3', 'WPA2/WPA3 (misto)'], ['wpa3', 'WPA3']],
+  };
+  const OPCOES_DE = { wifi24Largura: 'largura24', wifi5Largura: 'largura5', wifi24Modo: 'modo24', wifi5Modo: 'modo5', wifi24Seguranca: 'seguranca', wifi5Seguranca: 'seguranca' };
+  const ehWifi = (id) => /^wifi(24|5)/.test(id);
   const SECRETOS = ['senha', 'senhaPppoe'];
   const DICAS = {
     acessoUsuario: 'Quem entra na tela do roteador.',
@@ -28,18 +42,27 @@
     dnsLan: 'Um ou dois IPs. Ex.: 8.8.8.8,1.1.1.1',
     ntpServidor: 'Ex.: a.st1.ntp.br',
     fuso: 'Ex.: -03:00 (Brasília)',
+    dhcpConcessao: 'Em segundos. 86400 = 1 dia; 3600 = 1 hora.',
+    wanVlan: 'A mesma da OLT ou do concentrador. Errada = sem internet.',
+    upnp: 'Ligado: jogos e câmeras abrem portas sozinhos.',
+    wanIpv6: 'O IPv4 continua; o IPv6 depende do provedor entregar.',
+    wifi24Visivel: 'Desligado: o nome some da lista; o cliente digita à mão.',
+    wifi5Visivel: 'Desligado: o nome some da lista; o cliente digita à mão.',
   };
   // Os mesmos campos do servidor (lib/config-roteador.js), para o formulário dos padrões
   const CATALOGO = [
     ['acessoUsuario', 'acesso', 'Usuário da tela do roteador', 'usuario'], ['acessoSenha', 'acesso', 'Senha da tela do roteador', 'senha'],
     ['remotoLigado', 'remoto', 'Acesso remoto', 'booleano'], ['remotoPorta', 'remoto', 'Porta do acesso remoto', 'porta'], ['remotoOrigem', 'remoto', 'Origem liberada', 'origem'],
     ['lanIp', 'lan', 'IP do roteador na rede local', 'ipv4'], ['lanMascara', 'lan', 'Máscara da rede local', 'mascara'],
-    ['dhcpInicio', 'lan', 'DHCP: primeiro endereço', 'ipv4'], ['dhcpFim', 'lan', 'DHCP: último endereço', 'ipv4'],
-    // PPPoE é de cada cliente: fora dos padrões
-    ['dnsLan', 'servicos', 'DNS entregue aos aparelhos', 'dns'], ['ntpServidor', 'servicos', 'Servidor de hora (NTP)', 'host'], ['fuso', 'servicos', 'Fuso horário', 'fuso'],
+    ['dhcpInicio', 'lan', 'DHCP: primeiro endereço', 'ipv4'], ['dhcpFim', 'lan', 'DHCP: último endereço', 'ipv4'], ['dhcpConcessao', 'lan', 'DHCP: tempo de concessão (segundos)', 'concessao'],
+    // PPPoE e VLAN são de cada cliente: fora dos padrões
+    ['wanIpv6', 'wan', 'IPv6 na internet', 'booleano'],
+    ...['24', '5'].flatMap((f) => { const n = f === '24' ? '2,4 GHz' : '5 GHz'; return [[`wifi${f}Largura`, `wifi${f}`, `Largura do canal (${n})`, 'lista'], [`wifi${f}Modo`, `wifi${f}`, `Modo do Wi-Fi (${n})`, 'lista'], [`wifi${f}Seguranca`, `wifi${f}`, `Segurança (${n})`, 'lista'], [`wifi${f}Visivel`, `wifi${f}`, `Nome da rede visível (${n})`, 'booleano']]; }),
+    ['dnsLan', 'servicos', 'DNS entregue aos aparelhos', 'dns'], ['ntpServidor', 'servicos', 'Servidor de hora (NTP)', 'host'], ['fuso', 'servicos', 'Fuso horário', 'fuso'], ['upnp', 'servicos', 'UPnP (portas abertas pelos aparelhos)', 'booleano'],
   ].map(([id, grupo, rotulo, tipo]) => ({ id, grupo, rotulo, tipo }));
   const tratarPadrao = (e) => avisar('Não deu certo', e.message, 'erro');
-  const textoValor = (id, v) => (v === null || v === undefined || v === '' ? (id === 'remotoOrigem' ? 'qualquer' : '—') : v === true ? 'ligado' : v === false ? 'desligado' : String(v));
+  const rotuloOpcao = (id, v) => ((OPCOES[OPCOES_DE[id]] || []).find(([k]) => k === v) || [])[1];
+  const textoValor = (id, v) => (v === null || v === undefined || v === '' ? (id === 'remotoOrigem' ? 'qualquer' : '—') : v === true ? (/Visivel$/.test(id) ? 'visível' : 'ligado') : v === false ? (/Visivel$/.test(id) ? 'escondido' : 'desligado') : rotuloOpcao(id, v) || String(v));
 
   /**
    * Formulário dos campos (um bloco por grupo). campos: [{id, grupo, rotulo, tipo, mapeado, informado,
@@ -48,6 +71,7 @@
   function formulario(campos, { padrao = false } = {}) {
     const raiz = el('<div class="cfg-grupos"></div>');
     const estados = {};
+    const listas = {};
     for (const [g, [titulo, icone]] of Object.entries(GRUPOS)) {
       const doGrupo = campos.filter((c) => c.grupo === g);
       if (!doGrupo.length) continue;
@@ -58,6 +82,21 @@
       for (const c of doGrupo) {
         const pode = padrao || (c.mapeado && c.gravavel);
         const atual = padrao ? '' : !c.mapeado ? 'Este modelo não tem esse campo no mapa.' : !c.informado ? 'Ainda não lido: use "Ler do roteador".' : !c.gravavel ? `Somente leitura · atual: ${textoValor(c.id, c.valor)}` : SECRETOS.includes(c.tipo) ? DICAS[c.id] : `Atual: ${textoValor(c.id, c.valor)}${DICAS[c.id] && ['pppoeUsuario', 'dnsLan', 'fuso'].includes(c.id) ? ` · ${DICAS[c.id]}` : ''}`;
+        if (c.tipo === 'lista') {
+          // Seletor: "Manter" + as opções que o modelo aceita (no padrão, todas)
+          const r = el(`<div class="rotulo" data-campo="${c.id}"><span></span><div class="cfg-lista"></div><small class="ajuda"></small></div>`);
+          r.querySelector('span').textContent = c.rotulo;
+          r.querySelector('small').textContent = atual;
+          estados[c.id] = '';
+          const aceitas = padrao || !c.opcoes ? OPCOES[OPCOES_DE[c.id]] : OPCOES[OPCOES_DE[c.id]].filter(([k]) => c.opcoes.includes(k));
+          const sel = seletor([{ valor: '', rotulo: padrao ? 'Não mexer' : 'Manter' }, ...aceitas.map(([valor, rotulo]) => ({ valor, rotulo }))], '', (v) => { estados[c.id] = v; });
+          sel.el.disabled = !pode;
+          sel.el.setAttribute('aria-label', c.rotulo);
+          r.querySelector('.cfg-lista').append(sel.el);
+          listas[c.id] = sel;
+          form.append(r);
+          continue;
+        }
         if (c.tipo === 'booleano') {
           const r = el(`<div class="rotulo inteiro" data-campo="${c.id}"><span></span><div class="opcoes-estado" role="radiogroup"></div><small class="ajuda"></small></div>`);
           r.querySelector('span').textContent = c.rotulo;
@@ -71,7 +110,10 @@
             return b;
           });
           bs[0].classList.add('ativo');
-          if (c.valor !== null && c.valor !== undefined && !padrao) r.querySelector('small').textContent = `${atual}${c.valor ? ' — a tela fica exposta na internet' : ''}`;
+          if (/Visivel$/.test(c.id)) { bs[1].querySelector('span').textContent = 'Mostrar'; bs[2].querySelector('span').textContent = 'Esconder'; }
+          if (c.valor !== null && c.valor !== undefined && !padrao && c.id === 'remotoLigado') r.querySelector('small').textContent = `${atual}${c.valor ? ' — a tela fica exposta na internet' : ''}`;
+          if (padrao && DICAS[c.id]) r.querySelector('small').textContent = DICAS[c.id];
+          else if (!padrao && pode && DICAS[c.id] && c.id !== 'remotoLigado') r.querySelector('small').textContent = `${atual} · ${DICAS[c.id]}`;
           form.append(r);
           continue;
         }
@@ -79,7 +121,7 @@
         const f = campo({ rotulo: c.rotulo, nome: c.id, tipo: ehSenha ? 'password' : 'text', max: c.tipo === 'senha' ? 32 : ehSenha || c.tipo === 'pppoe' ? 64 : 40, placeholder: padrao ? (ehSenha ? 'em branco = sem senha no padrão' : 'em branco = não mexer') : (pode ? (ehSenha ? 'manter a atual' : textoValor(c.id, c.valor)) : ''), ajuda: padrao ? (DICAS[c.id] || '') : atual });
         const inp = f.querySelector('input');
         inp.readOnly = !pode;
-        if (['remotoPorta'].includes(c.id)) inp.inputMode = 'numeric';
+        if (['remotoPorta', 'dhcpConcessao', 'wanVlan'].includes(c.id)) inp.inputMode = 'numeric';
         if (['lanIp', 'lanMascara', 'dhcpInicio', 'dhcpFim'].includes(c.id)) inp.inputMode = 'decimal';
         if (['pppoeUsuario', 'ntpServidor', 'dnsLan'].includes(c.id)) { inp.autocapitalize = 'off'; inp.spellcheck = false; }
         if (ehSenha) {
@@ -98,19 +140,21 @@
       const v = {};
       for (const c of campos) {
         if (c.tipo === 'booleano') { if (estados[c.id]) v[c.id] = estados[c.id] === 'ligar'; continue; }
+        if (c.tipo === 'lista') { if (estados[c.id]) v[c.id] = estados[c.id]; continue; }
         const i = raiz.querySelector(`[name="${c.id}"]`);
         if (!i || i.readOnly) continue;
         const t = SECRETOS.includes(c.tipo) ? i.value : i.value.trim();
-        if (t !== '') v[c.id] = c.tipo === 'porta' ? Number(t) : t;
+        if (t !== '') v[c.id] = ['porta', 'concessao', 'vlan'].includes(c.tipo) && /^\d+$/.test(t) ? Number(t) : t;
       }
       return v;
     }
     function definir(v) {   // padrão em edição: preenche (a senha nunca vem)
       for (const [k, x] of Object.entries(v || {})) {
+        if (listas[k]) { listas[k].definir(x); estados[k] = x; continue; }
         const i = raiz.querySelector(`[name="${k}"]`);
         if (i) i.value = String(x);
         const r = raiz.querySelector(`[data-campo="${k}"]`);
-        if (r) r.querySelector(`[data-estado="${x ? 'ligar' : 'desligar'}"]`).click();
+        if (r) r.querySelector(`[data-estado="${x ? 'ligar' : 'desligar'}"]`)?.click();
       }
     }
     function erro(nome, msg) {
@@ -130,9 +174,14 @@
       if (!(await confirmar({ titulo: 'Mudar o IP da rede local?', texto: `${lote ? 'Em cada roteador, os' : 'Os'} aparelhos do cliente perdem a conexão até renovarem o endereço (ou reiniciarem). Quem abre a tela do roteador pelo IP antigo precisa usar o novo.`, botao: 'Entendi, mudar', perigo: true }))) return null;
       r.confirmarLan = true;
     }
-    if (v.pppoeUsuario || v.pppoeSenha) {
-      if (!(await confirmar({ titulo: 'Mudar o PPPoE?', texto: 'A internet do cliente cai na hora. Com login ou senha errados, o roteador fica sem internet e sem falar com o ACS: só volta com alguém no local. Confira com o cadastro do cliente.', botao: 'Entendi, mudar', perigo: true }))) return null;
+    if (v.pppoeUsuario || v.pppoeSenha || v.wanVlan) {
+      const oque = v.wanVlan ? (v.pppoeUsuario || v.pppoeSenha ? 'o PPPoE e a VLAN' : 'a VLAN da internet') : 'o PPPoE';
+      if (!(await confirmar({ titulo: `Mudar ${oque}?`, texto: 'A internet do cliente cai na hora. Com um valor errado, o roteador fica sem internet e sem falar com o ACS: só volta com alguém no local. Confira com o cadastro do cliente e a configuração da OLT.', botao: 'Entendi, mudar', perigo: true }))) return null;
       r.confirmarWan = true;
+    }
+    if (Object.keys(v).some(ehWifi)) {
+      if (!(await confirmar({ titulo: 'Mudar o rádio do Wi-Fi?', texto: `${lote ? 'Em cada roteador, os' : 'Os'} aparelhos no Wi-Fi caem por alguns segundos. WPA3 e Wi-Fi 6 podem deixar aparelhos antigos sem conectar; com o nome escondido, o cliente precisa digitá-lo.`, botao: 'Entendi, mudar', perigo: true }))) return null;
+      r.confirmarWifi = true;
     }
     if (v.remotoLigado === true) {
       if (!(await confirmar({ titulo: 'Ligar o acesso remoto?', texto: 'A tela do roteador fica exposta na internet. Use senha forte e, quando o modelo permitir, libere só a origem do provedor.', botao: 'Entendi, ligar', perigo: true }))) return null;

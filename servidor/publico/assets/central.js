@@ -3,7 +3,7 @@
    KPIs numa fileira, tela fixa (só a lista rola), ajuda em pop-up. */
 'use strict';
 (() => {
-  const { $, esc, el, ic, Tema, avisar, api, dataHora, haQuanto, abrirJanela, confirmar, comoFunciona, criarLista, campo, erroNoCampo, botaoCarregando, copiar, vazioHtml, mascaraTelefone, telefoneBonito } = window.DMK;
+  const { $, esc, el, ic, Tema, avisar, api, dataHora, haQuanto, abrirJanela, confirmar, comoFunciona, criarLista, campo, erroNoCampo, botaoCarregando, copiar, vazioHtml, mascaraTelefone, telefoneBonito, seletor } = window.DMK;
 
   DMK.iconesDaPagina();
   Tema.iniciar($('[data-tema]'));
@@ -99,7 +99,8 @@
     colunas: [
       { id: 'nome', titulo: 'Cliente', largura: '25%', valor: (c) => c.nome, celula: (c) => `<div class="celula-dupla"><strong>${esc(c.nome)}</strong><small>${esc(c.usuario)}</small></div>` },
       { id: 'codigo', titulo: 'Código', largura: '10%', valor: (c) => c.codigo, celula: (c) => `<span class="mono">${esc(c.codigo)}</span>` },
-      { id: 'roteador', titulo: 'Roteador', largura: '18%', valor: (c) => (c.roteador ? `${c.roteador.modelo} ${c.roteador.serial}` : ''), celula: (c) => (c.roteador ? `<div class="celula-dupla"><span>${esc(c.roteador.modelo)}</span><small class="mono">${esc(c.roteador.serial)}</small></div>` : '<span class="fraco">—</span>') },
+      // 1.13.0: até 5 roteadores por cliente; a lista mostra o 1º e quantos mais (e quantos passam do limite)
+      { id: 'roteador', titulo: 'Roteador', largura: '18%', valor: (c) => (c.roteadores || []).map((r) => `${r.modelo} ${r.serial}`).join(' '), celula: (c) => (c.roteador ? `<div class="celula-dupla" title="${esc((c.roteadores || []).map((r) => `${r.modelo} ${r.serial}${r.liberado ? '' : ' (acima do limite)'}`).join('\n'))}"><span>${esc(c.roteador.modelo)}${c.total > 1 ? ` <span class="selo inv-neutro">+${c.total - 1}</span>` : ''}</span><small class="mono">${esc(c.roteador.serial)}${c.acimaDoLimite ? ` · <span class="txt-perigo">${c.acimaDoLimite} acima do limite</span>` : ''}</small></div>` : '<span class="fraco">—</span>') },
       { id: 'ssid', titulo: 'Wi-Fi', largura: '16%', valor: (c) => c.roteador?.ssid || '', celula: (c) => DMK.celulaWifi(c.roteador) },
       { id: 'telefone', titulo: 'Telefone', largura: '14%', valor: (c) => c.telefone, celula: (c) => `<span class="fraco">${esc(telefoneBonito(c.telefone) || '—')}</span>` },
       { id: 'situacao', titulo: 'Situação', largura: '17%', opcoes: ['Online', 'Offline', 'Aguardando roteador', 'Desativado'], valor: situacaoAvulso, celula: seloAvulso },
@@ -244,6 +245,15 @@
       campo({ rotulo: 'E-mail', nome: 'email', valor: c?.email || '', max: 120, tipo: 'email' }),
       campo({ rotulo: 'Usuário do app', nome: 'usuario', valor: c?.usuario || '', max: 32, ajuda: 'Com isso o cliente entra no app DMK Wi-Fi.' }),
     );
+    // 1.13.0: quantos roteadores o cliente pode ter (1 a 5). Os que passam do limite ficam fora do app.
+    const limite = c ? c.limite || c.limiteRoteadores || 1 : 1;
+    const rot = el('<div class="rotulo"><span>Roteadores do cliente</span><input type="hidden" name="limiteRoteadores"><small class="ajuda">De 1 a 5. O app mostra só os primeiros, até o limite.</small></div>');
+    const oculto = rot.querySelector('input');
+    oculto.value = String(limite);
+    const sel = seletor([1, 2, 3, 4, 5].map((n) => ({ valor: String(n), rotulo: n === 1 ? '1 roteador' : `Até ${n} roteadores` })), String(limite), (v) => { oculto.value = v; });
+    sel.el.setAttribute('aria-label', 'Roteadores do cliente');
+    rot.querySelector('span').after(sel.el);
+    form.append(rot);
     form.querySelector('[name="nome"]').addEventListener('input', (e) => { e.target.value = e.target.value.toUpperCase(); });
     form.querySelector('[name="usuario"]').addEventListener('input', (e) => { e.target.value = e.target.value.toLowerCase().replace(/\s/g, ''); });
     form.addEventListener('submit', (e) => e.preventDefault());
@@ -275,12 +285,12 @@
     const j = abrirJanela({
       icone: 'usuario', titulo: c.nome, sub: `Código ${c.codigo} · ${situacaoAvulso(c).toLowerCase()}`, tamanho: 'ficha',
       abas: [
-        { id: 'roteador', rotulo: 'Roteador', icone: 'roteador', desenhar: roteador },
-        { id: 'redes', rotulo: 'Redes Wi-Fi', icone: 'wifi', desenhar: (corpo) => comRoteador(corpo, (r) => redesWifi(corpo, r)) },
-        { id: 'canal', rotulo: 'Canal', icone: 'canal', desenhar: (corpo) => comRoteador(corpo, (r) => DMK.desenharCanal(corpo, j.rodape, r, `${urlRot(r)}/canal`, carregar)) },
-        { id: 'aparelhos', rotulo: 'Aparelhos', icone: 'aparelho', desenhar: (corpo) => comRoteador(corpo, (r) => DMK.desenharAparelhos(corpo, j.rodape, `${urlRot(r)}/aparelhos`)) },
-        { id: 'configurar', rotulo: 'Configurar', icone: 'chip', desenhar: (corpo) => comRoteador(corpo, (r) => DMK.ConfigRoteador.abaConfigurar(corpo, j, { url: `${urlRot(r)}/config`, pedirCodigo, tratarErro })) },
-        { id: 'parametros', rotulo: 'Parâmetros', icone: 'pesquisar', desenhar: (corpo) => comRoteador(corpo, (r) => DMK.ConfigRoteador.abaParametros(corpo, j, { url: `${urlRot(r)}/parametros`, tratarErro })) },
+        { id: 'roteador', rotulo: c.total > 1 ? 'Roteadores' : 'Roteador', icone: 'roteador', desenhar: roteador },
+        { id: 'redes', rotulo: 'Redes Wi-Fi', icone: 'wifi', desenhar: (corpo) => comRoteador(corpo, (r, cx = corpo) => redesWifi(cx, r)) },
+        { id: 'canal', rotulo: 'Canal', icone: 'canal', desenhar: (corpo) => comRoteador(corpo, (r, cx = corpo) => DMK.desenharCanal(cx, j.rodape, r, `${urlRot(r)}/canal`, carregar)) },
+        { id: 'aparelhos', rotulo: 'Aparelhos', icone: 'aparelho', desenhar: (corpo) => comRoteador(corpo, (r, cx = corpo) => DMK.desenharAparelhos(cx, j.rodape, `${urlRot(r)}/aparelhos`)) },
+        { id: 'configurar', rotulo: 'Configurar', icone: 'chip', desenhar: (corpo) => comRoteador(corpo, (r, cx = corpo) => DMK.ConfigRoteador.abaConfigurar(cx, j, { url: `${urlRot(r)}/config`, pedirCodigo, tratarErro })) },
+        { id: 'parametros', rotulo: 'Parâmetros', icone: 'pesquisar', desenhar: (corpo) => comRoteador(corpo, (r, cx = corpo) => DMK.ConfigRoteador.abaParametros(cx, j, { url: `${urlRot(r)}/parametros`, tratarErro })) },
         { id: 'dados', rotulo: 'Dados', icone: 'usuario', desenhar: dados },
         { id: 'conexao', rotulo: 'Como conectar', icone: 'link', desenhar: (corpo) => { j.rodape.innerHTML = ''; corpo.append(blocoConexao(c.enderecoAcs)); } },
         { id: 'acesso', rotulo: 'Acesso ao app', icone: 'cadeado', desenhar: acesso },
@@ -289,6 +299,24 @@
     });
 
     const urlRot = (r) => `../api/central/avulsos/${c.codigo}/roteadores/${encodeURIComponent(r.id)}`;
+    // 1.13.0: com mais de um roteador, todas as abas usam o roteador escolhido no seletor do topo
+    let escolhido = '';
+    const rotuloRot = (r) => `${r.posicao}. ${r.modelo} ${r.serial} · ${r.online ? 'online' : 'offline'}${r.liberado ? '' : ' · acima do limite'}`;
+    /** Seletor do roteador (só com 2 ou mais) + aviso do que passa do limite. Devolve o roteador escolhido. */
+    function topoRoteadores(corpo, rs, redesenhar) {
+      const r = rs.find((x) => x.id === escolhido) || rs[0];
+      escolhido = r.id;
+      if (rs.length > 1) {
+        const barra = el(`<div class="av-roteadores"><span class="fraco pequeno"></span></div>`);
+        barra.querySelector('span').textContent = `${rs.length} roteadores · limite ${c.limite || c.limiteRoteadores || 1}`;
+        const sel = seletor(rs.map((x) => ({ valor: x.id, rotulo: rotuloRot(x) })), r.id, (v) => { escolhido = v; redesenhar(); });
+        sel.el.setAttribute('aria-label', 'Escolher o roteador');
+        barra.append(sel.el);
+        corpo.append(barra);
+      }
+      if (!r.liberado) corpo.append(el(`<div class="aviso-caixa atencao">${ic('alerta')}<span>Este roteador passou do limite do cliente: não aparece no app. Para liberar, aumente "Roteadores do cliente" na aba Dados.</span></div>`));
+      return r;
+    }
     // Abas que precisam do roteador do cliente: busca e, sem roteador ainda, mostra o aviso
     async function comRoteador(corpo, desenhar) {
       j.rodape.innerHTML = '';
@@ -296,7 +324,13 @@
       let rs;
       try { rs = await api('GET', `../api/central/avulsos/${c.codigo}/roteadores`); } catch (e) { if (DMK.fimDeSessao(e)) return tratarErro(e); return DMK.falhaNaTela(corpo, e, () => comRoteador(corpo, desenhar)); }
       if (!rs.length) { corpo.innerHTML = vazioHtml('Aguardando o roteador', 'Configure o roteador do cliente com o endereço da aba "Como conectar". Em até 5 minutos ele aparece aqui.'); return; }
-      desenhar(rs[0]);
+      corpo.innerHTML = '';
+      const r = topoRoteadores(corpo, rs, () => comRoteador(corpo, desenhar));
+      if (rs.length < 2 && r.liberado) return desenhar(r);
+      // O desenho da aba troca o conteúdo do corpo: ele vai numa caixa abaixo do seletor
+      const caixa = el('<div class="av-roteador-aba"></div>');
+      corpo.append(caixa);
+      desenhar(r, caixa);
     }
 
     // Redes Wi-Fi: o mesmo editor do provedor (nome, senha, habilitar/desabilitar, várias redes de uma vez)
@@ -314,17 +348,18 @@
         corpo.innerHTML = vazioHtml('Aguardando o roteador', 'Configure o roteador do cliente com o endereço da aba "Como conectar". Em até 5 minutos ele aparece aqui.');
         return;
       }
-      const r = rs[0];
-      corpo.innerHTML = `<div class="dados">
+      corpo.innerHTML = '';
+      const r = topoRoteadores(corpo, rs, () => roteador(corpo));
+      corpo.insertAdjacentHTML('beforeend', `<div class="dados">
         <div class="dado">${ic('wifi')}<div><small>Wi-Fi</small><strong></strong></div></div>
         <div class="dado">${ic(r.online ? 'online' : 'offline')}<div><small>Situação</small><strong>${r.online ? 'Online' : 'Offline'} · ${esc(haQuanto(r.ultimoContato))}</strong></div></div>
         <div class="dado">${ic('roteador')}<div><small>Roteador</small><strong>${esc(r.fabricante)} ${esc(r.modelo)}</strong></div></div>
         <div class="dado">${ic('etiqueta')}<div><small>Serial</small><strong class="mono">${esc(r.serial)}</strong></div></div>
         <div class="dado">${ic('ip')}<div><small>IP de internet do roteador</small><strong class="mono">${esc(r.ip || '—')}</strong></div></div>
-        <div class="dado">${ic('usuario')}<div><small>Login PPPoE</small><strong class="mono">${esc(r.pppoe || '—')}</strong></div></div></div>`;
+        <div class="dado">${ic('usuario')}<div><small>Login PPPoE</small><strong class="mono">${esc(r.pppoe || '—')}</strong></div></div></div>`);
       const nomes = r.ssid24 && r.ssid5 && r.ssid24 !== r.ssid5 ? `${r.ssid24} · ${r.ssid5}` : r.ssid || '—';
-      corpo.querySelector('strong').textContent = nomes;
-      corpo.querySelector('strong').title = nomes;
+      corpo.querySelector('.dados strong').textContent = nomes;
+      corpo.querySelector('.dados strong').title = nomes;
       const fora = [['2,4 GHz', r.ssid24, r.ligada24], ['5 GHz', r.ssid5, r.ligada5]].filter(([, , l]) => l === false);
       if (fora.length) {
         const a = el(`<div class="aviso-caixa atencao">${ic('alerta')}<span></span></div>`);

@@ -35,7 +35,7 @@ function lan98(ip, ini, fim, mascara = '255.255.255.0') {
   const L = 'InternetGatewayDevice.LANDevice.1.LANHostConfigManagement';
   return {
     [`${L}.DHCPServerEnable`]: B(true, true), [`${L}.MinAddress`]: S(ini, true), [`${L}.MaxAddress`]: S(fim, true),
-    [`${L}.SubnetMask`]: S(mascara, true), [`${L}.DNSServers`]: S(ip, true),
+    [`${L}.SubnetMask`]: S(mascara, true), [`${L}.DNSServers`]: S(ip, true), [`${L}.DHCPLeaseTime`]: U(86400, true),
     [`${L}.IPInterface.1.IPInterfaceIPAddress`]: S(ip, true), [`${L}.IPInterface.1.IPInterfaceSubnetMask`]: S(mascara, true),
   };
 }
@@ -84,6 +84,31 @@ function wlan98(n, { ssid, canal, auto, possiveis, padrao, ativo = true, associa
   }));
   return o;
 }
+/**
+ * Linha Wi-Force da Intelbras (firmware Bifrost), pelo manual TR-069 oficial: conta da tela em
+ * UserInterface.X_ITBS_*, acesso remoto/UPnP/IPv6 na WANIPConnection.1 e rádio com Bandwidth, Standard e
+ * X_ITBS_PasswordCrypto. Os valores aceitos são os do manual (o firmware recusa outros com 9007).
+ */
+function itbs98({ porta = 8080 } = {}) {
+  const W = 'InternetGatewayDevice.WANDevice.1.WANConnectionDevice.1.WANIPConnection.1';
+  return {
+    'InternetGatewayDevice.UserInterface.X_ITBS_Username': S('admin', true), 'InternetGatewayDevice.UserInterface.X_ITBS_UserPassword': SENHA(),
+    [`${W}.X_ITBS_Remote.WanAccessEnable`]: B(false, true), [`${W}.X_ITBS_Remote.WanAccessPort`]: U(porta, true),
+    [`${W}.X_ITBS_Remote.WanAccessRangeEnable`]: B(false, true), [`${W}.X_ITBS_Remote.PingWanEnable`]: B(false, true),
+    [`${W}.X_ITBS_EnabledUpnpp`]: B(true, true), [`${W}.X_ITBS_EnabledIPv6`]: B(false, true),
+  };
+}
+const radioItbs98 = (n, { largura, padrao, crypto = 'WPA2', visivel = true }) => {
+  const b = `InternetGatewayDevice.LANDevice.1.WLANConfiguration.${n}`;
+  return { [`${b}.Bandwidth`]: S(largura, true), [`${b}.Standard`]: S(padrao, true), [`${b}.X_ITBS_PasswordCrypto`]: S(crypto, true), [`${b}.SSIDAdvertisementEnabled`]: B(visivel, true) };
+};
+/** Valores que o firmware aceita em cada parâmetro do rádio (fora da lista: 9007), por instância WLAN. */
+function regraRadio(nome, valor, aceitos) {
+  const m = /WLANConfiguration\.(\d+)\.(Bandwidth|Standard|X_ITBS_PasswordCrypto|X_ZTE-COM_BandWidth|IEEE11iAuthenticationMode|BeaconType)$/.exec(nome);
+  if (!m) return 0;
+  const lista = (aceitos[m[1]] || {})[m[2]];
+  return lista && !lista.includes(String(valor)) ? 9007 : 0;
+}
 
 /**
  * Intelbras W4-300F, firmware 1.33.19 (Bifrost, TR-098, só 2,4 GHz, N300).
@@ -131,8 +156,9 @@ function w4300f({ serial = 'ITBS2611A0F1', pppoe = 'starnet.carlos', acs } = {})
       'InternetGatewayDevice.WANDevice.1.WANConnectionDevice.2.WANPPPConnection.1.ExternalIPAddress': S('100.64.23.45'),
       ...wlan98(1, { ssid: 'CARLOS_2G', canal: 6, auto: true, possiveis: '1-13', padrao: 'b,g,n', associados: [['5C:CF:7F:10:20:31', '10.0.0.101']] }),
       ...hosts98([['Celular-Carlos', '5c:cf:7f:10:20:31', '10.0.0.101', '802.11'], ['Notebook-Escritorio', '3C:52:82:AA:10:02', '10.0.0.102', 'Ethernet']]),
-      // Configuração (1.11.0): acesso remoto TR-098 padrão e rede local; usuário/senha da tela não aparecem pelo TR-069
-      ...remoto98(80),
+      // Configuração (1.13.0): linha Wi-Force pelo manual oficial (X_ITBS_*), rede local, rádio só 2,4 GHz
+      ...itbs98({ porta: 80 }),
+      ...radioItbs98(1, { largura: '20/40MHz', padrao: 'b,g,n' }),
       ...lan98('10.0.0.1', '10.0.0.100', '10.0.0.200'),
       ...hora98(),
     },
@@ -145,7 +171,8 @@ const regrasW4300f = {
     return 0;
   },
   setParameterValue(nome, valor, tipo, cpe, lista) {
-    if (regraDhcp98(nome, valor, tipo, cpe, lista)) return 9007;
+    if (regraDhcp98(nome, valor, tipo, cpe, lista) || regraSenhaTela(nome, valor)) return 9007;
+    if (regraRadio(nome, valor, { 1: { Bandwidth: ['20MHz', '20/40MHz'], Standard: ['b,g,n'], X_ITBS_PasswordCrypto: ['OPEN', 'WPA', 'WPA2', 'WPA/WPA2'] } })) return 9007;
     // Senha do Wi-Fi: 8+ caracteres com letra e número (regra do firmware; fraca é recusada)
     if (/KeyPassphrase$/.test(nome) && !(valor.length >= 8 && /[a-z]/i.test(valor) && /\d/.test(valor))) return 9007;
     if (/\.Channel$/.test(nome) && !(Number(valor) >= 1 && Number(valor) <= 13)) return 9007;
@@ -294,6 +321,9 @@ function zteH199a({ serial = 'ZTEGLAB00001', pppoe = 'starnet.maria', acs } = {}
     'InternetGatewayDevice.Firewall.X_ZTE-COM_ServiceControl.IPV4ServiceControl.1.Ingress': S('WAN', true),
     'InternetGatewayDevice.Firewall.X_ZTE-COM_ServiceControl.IPV4ServiceControl.1.MinSrcIp': S('', true),
     'InternetGatewayDevice.Firewall.X_ZTE-COM_ServiceControl.IPV4ServiceControl.1.MaxSrcIp': S('', true),
+    'InternetGatewayDevice.LANDevice.1.LANHostConfigManagement.DHCPLeaseTime': U(86400, true),
+    // 1.13.0 (hipótese): rádio da rede principal (SSID 1 e 5) com largura X_ZTE-COM_BandWidth e segurança 11i
+    ...radioZte98(1, { largura: 'Auto' }), ...radioZte98(5, { largura: '80MHz' }),
   };
   const redes = [['MARIA_CASA', true], ['MARIA_VISITA', false], ['SSID3', false], ['SSID4', false], ['MARIA_CASA', true], ['SSID6', false], ['SSID7', false], ['SSID8', false]];
   redes.forEach(([ssid, ativo], i) => {
@@ -302,7 +332,105 @@ function zteH199a({ serial = 'ZTEGLAB00001', pppoe = 'starnet.maria', acs } = {}
     p[`InternetGatewayDevice.LANDevice.1.WLANConfiguration.${n}.BSSID`] = S(`AA:BB:CC:40:00:0${n}`);
   });
   return { nome: 'ZTE H199A (8 SSIDs, 4 WANs)', deviceId: { Manufacturer: 'ZTE', OUI: 'ABCDEF', ProductClass: 'H199A', SerialNumber: serial }, acs, params: p,
-    regras: { setParameterValue: (nome, valor, tipo, cpe, lista) => regraSenhaTela(nome, valor) || regraDhcp98(nome, valor, tipo, cpe, lista) } };
+    regras: { setParameterValue: (nome, valor, tipo, cpe, lista) => regraSenhaTela(nome, valor) || regraDhcp98(nome, valor, tipo, cpe, lista)
+      || regraRadio(nome, valor, { 1: { 'X_ZTE-COM_BandWidth': ['20MHz', '40MHz', 'Auto'], IEEE11iAuthenticationMode: ['PSKAuthentication'] }, 5: { 'X_ZTE-COM_BandWidth': ['20MHz', '40MHz', '80MHz', 'Auto'], IEEE11iAuthenticationMode: ['PSKAuthentication'] } }) } };
+}
+/** Rádio ZTE (hipótese do mapa): X_ZTE-COM_BandWidth, BeaconType + IEEE11iAuthenticationMode, nome visível. */
+function radioZte98(n, { largura, padrao, autenticacao = 'PSKAuthentication' }) {
+  const b = `InternetGatewayDevice.LANDevice.1.WLANConfiguration.${n}`;
+  return {
+    [`${b}.X_ZTE-COM_BandWidth`]: S(largura, true), ...(padrao ? { [`${b}.Standard`]: S(padrao, true) } : {}),
+    [`${b}.IEEE11iEncryptionModes`]: S('AESEncryption', true), [`${b}.IEEE11iAuthenticationMode`]: S(autenticacao, true),
+    [`${b}.SSIDAdvertisementEnabled`]: B(true, true),
+  };
+}
+
+/**
+ * Intelbras Wi-Force W6-1500 (Wi-Fi 6, AX1500, dual band), TR-098, firmware 1.30.20 (fictício nos dados,
+ * caminhos do manual oficial da linha Wi-Force): WLANConfiguration.1 = 5 GHz e .2 = 2,4 GHz, PPPoE na
+ * WANConnectionDevice.1. Serial, MACs, login, nomes e IPs FICTÍCIOS.
+ */
+function w6_1500({ serial = 'ITBS6LAB0001', pppoe = 'starnet.bruna', acs, produto = 'W6-1500' } = {}) {
+  const W = 'InternetGatewayDevice.WANDevice.1.WANConnectionDevice.1';
+  return {
+    nome: 'Intelbras W6-1500 1.30.20',
+    deviceId: { Manufacturer: 'Intelbras', OUI: '0C8064', ProductClass: produto, SerialNumber: serial },
+    acs,
+    params: {
+      'InternetGatewayDevice.DeviceSummary': S('InternetGatewayDevice:1.4[](Baseline:1, EthernetLAN:1, WiFiLAN:2)'),
+      'InternetGatewayDevice.DeviceInfo.Manufacturer': S('Intelbras'), 'InternetGatewayDevice.DeviceInfo.ManufacturerOUI': S('0C8064'),
+      'InternetGatewayDevice.DeviceInfo.ModelName': S('W6-1500'), 'InternetGatewayDevice.DeviceInfo.ProductClass': S(produto),
+      'InternetGatewayDevice.DeviceInfo.SerialNumber': S(serial), 'InternetGatewayDevice.DeviceInfo.HardwareVersion': S('8100'),
+      'InternetGatewayDevice.DeviceInfo.SoftwareVersion': S('1.30.20'), 'InternetGatewayDevice.DeviceInfo.ProvisioningCode': S(''),
+      'InternetGatewayDevice.DeviceInfo.UpTime': U(3600),
+      ...managementServer('InternetGatewayDevice'),
+      [`${W}.WANIPConnection.1.Enable`]: B(false, true), [`${W}.WANIPConnection.1.AddressingType`]: S('DHCP'),
+      [`${W}.WANPPPConnection.1.Enable`]: B(true, true), [`${W}.WANPPPConnection.1.ConnectionStatus`]: S('Connected'),
+      [`${W}.WANPPPConnection.1.Username`]: S(pppoe, true), [`${W}.WANPPPConnection.1.Password`]: SENHA(),
+      [`${W}.WANPPPConnection.1.ExternalIPAddress`]: S('100.64.31.7'), [`${W}.WANPPPConnection.1.MACAddress`]: S('0C:80:64:AA:00:01'),
+      ...wlan98(1, { ssid: 'BRUNA_5G', canal: 36, auto: true, possiveis: '36-165', padrao: 'a,n,ac,ax' }),
+      ...wlan98(2, { ssid: 'BRUNA_2G', canal: 6, auto: true, possiveis: '1-13', padrao: 'b,g,n,ax', associados: [['5C:CF:7F:66:00:01', '192.168.0.120']] }),
+      ...radioItbs98(1, { largura: '20/40/80MHz', padrao: 'a,n,ac,ax' }),
+      ...radioItbs98(2, { largura: '20/40MHz', padrao: 'b,g,n,ax' }),
+      ...itbs98(),
+      ...lan98('192.168.0.1', '192.168.0.100', '192.168.0.199'),
+      ...hora98(),
+      ...hosts98([['celular-bruna', '5C:CF:7F:66:00:01', '192.168.0.120', '802.11']]),
+    },
+    regras: {
+      setParameterValue: (n, valor, tipo, cpe, lista) => regraSenhaTela(n, valor) || regraDhcp98(n, valor, tipo, cpe, lista)
+        || regraRadio(n, valor, {
+          1: { Bandwidth: ['20MHz', '20/40MHz', '20/40/80MHz'], Standard: ['a,n,ac', 'a,n,ac,ax'], X_ITBS_PasswordCrypto: ['OPEN', 'WPA', 'WPA2', 'WPA/WPA2', 'WPA2/WPA3'] },
+          2: { Bandwidth: ['20MHz', '20/40MHz'], Standard: ['b,g,n', 'b,g,n,ax'], X_ITBS_PasswordCrypto: ['OPEN', 'WPA', 'WPA2', 'WPA/WPA2', 'WPA2/WPA3'] },
+        }),
+    },
+  };
+}
+
+/**
+ * ZTE F6600P (ONT XGS-PON/GPON Wi-Fi 6 AX3000, TR-098, fictício). Conta da tela em User.1, acesso remoto
+ * pela regra 1 do X_ZTE-COM_ServiceControl (IPStart/IPEnd), VLAN da internet em X_ZTE-COM_VLANID: hipóteses
+ * do mapa (nomes relatados para outras ONTs ZTE). SSID 1 = 2,4 GHz e 5 = 5 GHz.
+ */
+function zteF6600p({ serial = 'ZTEXLAB00066', pppoe = 'starnet.diego', acs } = {}) {
+  const W = 'InternetGatewayDevice.WANDevice.1.WANConnectionDevice.1.WANPPPConnection.1';
+  const F = 'InternetGatewayDevice.Firewall.X_ZTE-COM_ServiceControl.IPV4ServiceControl.1';
+  const p = {
+    'InternetGatewayDevice.DeviceSummary': S('InternetGatewayDevice:1.4[](Baseline:1, EthernetLAN:1, WiFiLAN:2)'),
+    'InternetGatewayDevice.DeviceInfo.Manufacturer': S('ZTE'), 'InternetGatewayDevice.DeviceInfo.ManufacturerOUI': S('ABCDEE'),
+    'InternetGatewayDevice.DeviceInfo.ModelName': S('F6600P'), 'InternetGatewayDevice.DeviceInfo.ProductClass': S('F6600P'),
+    'InternetGatewayDevice.DeviceInfo.Description': S('ONT XGS-PON Wi-Fi 6 (laboratorio)'), 'InternetGatewayDevice.DeviceInfo.SerialNumber': S(serial),
+    'InternetGatewayDevice.DeviceInfo.HardwareVersion': S('V2.0'), 'InternetGatewayDevice.DeviceInfo.SoftwareVersion': S('V9.0.11P2N3'),
+    'InternetGatewayDevice.DeviceInfo.ProvisioningCode': S(''), 'InternetGatewayDevice.DeviceInfo.UpTime': U(5400),
+    ...managementServer('InternetGatewayDevice'), ...hora98(),
+    'InternetGatewayDevice.WANDevice.1.WANCommonInterfaceConfig.WANAccessType': S('XGSPON'),
+    [`${W}.Enable`]: B(true, true), [`${W}.Name`]: S('1_INTERNET_R_VID_100'), [`${W}.ConnectionStatus`]: S('Connected'),
+    [`${W}.Username`]: S(pppoe, true), [`${W}.Password`]: SENHA(), [`${W}.ExternalIPAddress`]: S('100.64.70.8'),
+    [`${W}.MACAddress`]: S('AA:BB:CE:10:00:01'), [`${W}.X_ZTE-COM_VLANEnable`]: B(true, true), [`${W}.X_ZTE-COM_VLANID`]: U(100, true),
+    [`${W}.X_ZTE-COM_ServiceList`]: S('INTERNET', true),
+    'InternetGatewayDevice.User.1.Username': S('admin', true), 'InternetGatewayDevice.User.1.Password': SENHA(),
+    [`${F}.Enable`]: B(false, true), [`${F}.ServiceType`]: S('HTTP', true), [`${F}.Ingress`]: S('WAN', true),
+    [`${F}.IPStart`]: S('0.0.0.0', true), [`${F}.IPEnd`]: S('0.0.0.0', true),
+    ...lan98('192.168.1.1', '192.168.1.2', '192.168.1.200'),
+    ...hosts98([['TV-Quarto', 'aa:bb:ce:30:00:11', '192.168.1.20', '802.11']]),
+    ...radioZte98(1, { largura: 'Auto', padrao: 'b,g,n,ax', autenticacao: 'PSKandSAEAuthentication' }),
+    ...radioZte98(5, { largura: '160MHz', padrao: 'a,n,ac,ax', autenticacao: 'PSKandSAEAuthentication' }),
+  };
+  const redes = [['DIEGO_CASA', true], ['DIEGO_VISITA', false], ['DIEGO_CASA', true], ['SSID6', false]];
+  [1, 2, 5, 6].forEach((n, i) => {
+    const cinco = n > 4;
+    Object.assign(p, wlan98(n, { ssid: redes[i][0], ativo: redes[i][1], canal: cinco ? 36 : 1, auto: true, possiveis: cinco ? '36,40,44,48,149,153,157,161' : '1-13', padrao: cinco ? 'a,n,ac,ax' : 'b,g,n,ax' }));
+  });
+  // wlan98 grava o Standard; o rádio (hipótese) usa o mesmo parâmetro com os valores ax
+  p['InternetGatewayDevice.LANDevice.1.WLANConfiguration.1.Standard'] = S('b,g,n,ax', true);
+  p['InternetGatewayDevice.LANDevice.1.WLANConfiguration.5.Standard'] = S('a,n,ac,ax', true);
+  const aut = ['PSKAuthentication', 'PSKandSAEAuthentication', 'SAEAuthentication'];
+  return { nome: 'ZTE F6600P (XGS-PON, Wi-Fi 6)', deviceId: { Manufacturer: 'ZTE', OUI: 'ABCDEE', ProductClass: 'F6600P', SerialNumber: serial }, acs, params: p,
+    regras: { setParameterValue: (nome, valor, tipo, cpe, lista) => regraSenhaTela(nome, valor) || regraDhcp98(nome, valor, tipo, cpe, lista)
+      || regraRadio(nome, valor, {
+        1: { 'X_ZTE-COM_BandWidth': ['20MHz', '40MHz', 'Auto'], Standard: ['b,g,n', 'b,g,n,ax'], IEEE11iAuthenticationMode: aut },
+        5: { 'X_ZTE-COM_BandWidth': ['20MHz', '40MHz', '80MHz', '160MHz', 'Auto'], Standard: ['a,n,ac', 'a,n,ac,ax'], IEEE11iAuthenticationMode: aut },
+      }) } };
 }
 
 /** TR-181 completo (fictício): IP -> PPP -> VLAN 100 -> Link -> Ethernet (Upstream), IPv6, rota padrão, LAN em bridge. */
@@ -410,11 +538,20 @@ function archerC20({ serial = 'CC32E5LAB0001', pppoe = 'starnet.lucas', acs, mod
       ...lan98('192.168.0.1', '192.168.0.100', '192.168.0.199'),
       ...hora98(),
       ...hosts98([['celular-lucas', '5C:CF:7F:44:55:01', '192.168.0.101', '802.11']]),
+      // 1.13.0 (hipótese do mapa): UPnP e rádios com X_TP_Bandwidth e segurança 11i
+      'InternetGatewayDevice.X_TP_UPnP.Enable': B(true, true),
+      ...radioTp98(1, '40M'), ...radioTp98(2, '80M'),
     },
-    regras: { setParameterValue: (n, valor, tipo, cpe, lista) => regraSenhaTela(n, valor) || regraDhcp98(n, valor, tipo, cpe, lista) },
+    regras: { setParameterValue: (n, valor, tipo, cpe, lista) => regraSenhaTela(n, valor) || regraDhcp98(n, valor, tipo, cpe, lista)
+      || regraRadio(n, valor, { 1: { IEEE11iAuthenticationMode: ['PSKAuthentication'] }, 2: { IEEE11iAuthenticationMode: ['PSKAuthentication'] } })
+      || (/X_TP_Bandwidth$/.test(n) && !['20M', '40M', '80M', 'Auto'].includes(String(valor)) ? 9007 : 0) },
   };
+}
+function radioTp98(n, largura) {
+  const b = `InternetGatewayDevice.LANDevice.1.WLANConfiguration.${n}`;
+  return { [`${b}.X_TP_Bandwidth`]: S(largura, true), [`${b}.IEEE11iEncryptionModes`]: S('AESEncryption', true), [`${b}.IEEE11iAuthenticationMode`]: S('PSKAuthentication', true), [`${b}.SSIDAdvertisementEnabled`]: B(true, true) };
 }
 /** Isca: outro TP-Link que também se apresenta como "IGD" (Archer C50 v4, fictício). Precisa ficar FORA do mapa. */
 const archerC50Isca = ({ acs } = {}) => archerC20({ acs, serial: 'CC32E5LAB0050', pppoe: 'starnet.rita', modelo: 'Archer C50', hardware: 'Archer C50 v4 00000004', nome: 'TP-Link Archer C50 "IGD" (isca, fora do mapa)', mac: 'CC:32:E5:0A:0B:50' });
 
-module.exports = { w4300f, huawei, tr181, zteH199a, tr181Completo, tplinkEc220, archerC20, archerC50Isca, regrasW4300f };
+module.exports = { w4300f, w6_1500, huawei, tr181, zteH199a, zteF6600p, tr181Completo, tplinkEc220, archerC20, archerC50Isca, regrasW4300f };

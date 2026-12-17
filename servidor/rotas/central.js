@@ -8,12 +8,12 @@
 const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
-const { avulsoPublico } = require('../lib/contas');
+const { avulsoPublico, limiteDe } = require('../lib/contas');
 
 module.exports = function rotasCentral(ctx) {
   const {
     rota, enviar, lerCorpo, exigirSessao, banco, contas, guarda, seg, sessoes, nbi, ipDe, log, CFG, VERSAO, estadoAcs, Erro400,
-    roteadoresDaChave, marcarPrincipais, roteadorDaChave, validarWifi, trocarWifi, reiniciar, lerAgora, enderecoAvulso, chaveAvulso, chaveProvedor, lerSegredo, paraTela, PROJECAO, lerClientes, lerVinculos, gravarVinculos, validarCanal, trocarCanal, lerAparelhos, canalAtual, redesWifi, atualizacao, cookie,
+    roteadoresDaChave, roteadoresDoAvulso, marcarPrincipais, roteadorDaChave, validarWifi, trocarWifi, reiniciar, lerAgora, enderecoAvulso, chaveAvulso, chaveProvedor, lerSegredo, paraTela, PROJECAO, lerClientes, lerVinculos, gravarVinculos, validarCanal, trocarCanal, lerAparelhos, canalAtual, redesWifi, atualizacao, cookie,
   } = ctx;
 
   const central = (req) => exigirSessao(req, 'central');
@@ -39,24 +39,34 @@ module.exports = function rotasCentral(ctx) {
     const docs = await nbi.dispositivos({}, PROJECAO);
     const porChave = new Map();
     for (const p of provedores) porChave.set(chaveProvedor(p), { total: 0, online: 0 });
-    for (const c of avulsos) { const k = chaveAvulso(c.codigo); if (k) porChave.set(k, { total: 0, online: 0, roteador: null }); }
+    for (const c of avulsos) { const k = chaveAvulso(c.codigo); if (k) porChave.set(k, { total: 0, online: 0, roteador: null, lista: [] }); }
     const sem = { total: 0, online: 0 };
     for (const d of docs) {
       const r = paraTela(d);
       const conta = (d._tags || []).map((t) => porChave.get(t)).find(Boolean) || sem;
       conta.total++; if (r.online) conta.online++;
-      if ('roteador' in conta && !conta.roteador) conta.roteador = r;   // cliente avulso: o 1º roteador dele
+      if (conta.lista) conta.lista.push({ ...r, registrado: d._registered ? new Date(d._registered).toISOString() : '' });
+    }
+    // Cliente avulso (1.13.0): até 5 roteadores; do mais antigo ao mais novo, os primeiros até o limite ficam liberados
+    for (const c of avulsos) {
+      const x = porChave.get(chaveAvulso(c.codigo));
+      if (!x) continue;
+      x.lista.sort((a, b) => String(a.registrado).localeCompare(String(b.registrado)) || String(a.id).localeCompare(String(b.id)));
+      x.limite = limiteDe(c, x.lista.length);
+      x.lista.forEach((r, i) => { r.liberado = i < x.limite; });
+      x.roteador = x.lista[0] || null;
+      x.acimaDoLimite = Math.max(0, x.lista.length - x.limite);
     }
     // O nome do Wi-Fi da lista é o mesmo da ficha e do app: o da rede principal, quando há marcação
     const pares = [];
     for (const c of avulsos) { const x = porChave.get(chaveAvulso(c.codigo)); if (x && x.roteador) pares.push({ r: x.roteador, dono: `avulso:${c.codigo}` }); }
     await marcarPrincipais(pares);
-    const zero = { total: 0, online: 0, roteador: null };
+    const zero = { total: 0, online: 0, roteador: null, lista: [], limite: 1, acimaDoLimite: 0 };
     enviar(res, 200, {
       usuario: s.nome, admin: !!s.admin, versao: VERSAO, acs: estadoAcs,
       enderecoAvulsos: contas.config().enderecoAvulsos || CFG.enderecoAvulsos || '',
       provedores: provedores.map((p) => { const { roteador, ...n } = porChave.get(chaveProvedor(p)) || zero; void roteador; return { ...p, chave: chaveProvedor(p), ...n }; }),
-      avulsos: avulsos.map((c) => ({ ...avulsoPublico(c), enderecoAcs: enderecoAvulso(c.codigo), ...(porChave.get(chaveAvulso(c.codigo)) || zero) })),
+      avulsos: avulsos.map((c) => { const { lista, ...x } = porChave.get(chaveAvulso(c.codigo)) || zero; return { ...avulsoPublico(c), enderecoAcs: enderecoAvulso(c.codigo), ...x, roteadores: lista.map((r) => ({ id: r.id, fabricante: r.fabricante, modelo: r.modelo, serial: r.serial, online: r.online, ssid: r.ssid, liberado: r.liberado })) }; }),
       semDono: sem,
     });
   });
@@ -134,7 +144,7 @@ module.exports = function rotasCentral(ctx) {
   rota('GET', '/api/central/avulsos/([A-Z0-9]{6})/roteadores', async (req, res, m) => {
     central(req);
     if (!contas.avulso(m[1])) return enviar(res, 404, { erro: 'Cliente não encontrado.' });
-    enviar(res, 200, await roteadoresDaChave(chaveAvulso(m[1]), {}, {}, `avulso:${m[1]}`));
+    enviar(res, 200, (await roteadoresDoAvulso(contas.avulso(m[1]))).roteadores);
   });
   // ---------------------------------------------------------- redes Wi-Fi do roteador avulso (principais e regra do modelo)
   async function telaRedesAvulso(codigo, id) {
