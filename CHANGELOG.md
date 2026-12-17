@@ -4,6 +4,45 @@ A versão em uso fica em `VERSION`. O atualizador da VPS (`vps/atualizar.sh`) co
 testa a nova (`testes/teste-*.js`) antes de trocar e recusa versão mais antiga sem `--voltar`.
 Procedimento de cada atualização com mudança de comportamento: `docs/ATUALIZACAO-<versão>.md`.
 
+## 1.11.0 — configurar o roteador pelo painel (17/12/2026) — em validação
+Objetivo: mudar a configuração do roteador pela Central, um por vez ou em lote, com segurança. Procedimento:
+`docs/ATUALIZACAO-1.11.0.md`. Relatório por marca: `docs/MARCAS-CONFIGURACAO.md`.
+
+**Ficha do roteador (Central → provedor → roteador → aba Configurar)**
+- Acesso à tela do roteador: usuário e senha. A senha nunca é mostrada nem guardada pelo painel.
+- Acesso remoto: ligar/desligar, porta e origem permitida (quando o modelo tem). Ligar exige senha forte e mostra o
+  aviso de exposição à internet.
+- Rede local: IP, máscara e faixa do DHCP. Antes de mudar o IP aparece um aviso claro (os aparelhos perdem a conexão).
+- **Ler do roteador**, prévia do que vai mudar, código do app autenticador e histórico dos comandos
+  (aguardando, enviada, confirmada pela leitura, com erro).
+
+**Padrões do provedor (ficha do provedor → aba Padrões)**
+- Modelos de configuração com nome, aplicados a um ou vários roteadores. Senhas do padrão ficam cifradas.
+- Lote: **Verificar** antes, depois aplica o primeiro e só segue se ele confirmar. No primeiro erro para e não envia
+  o resto. Andamento e resultado por roteador na tela.
+
+**Marcas (nova seção da Central)**
+- Mapa de marca e modelo com a situação: não testada, testada no simulador, testada em roteador real.
+- Modelo fora do mapa ou "não testada" fica bloqueado: nada é enviado.
+
+**Segurança**
+- Toda alteração pede o código do app autenticador e vai para o registro de acessos: quem, roteador, o que mudou
+  (senha só pelo nome do campo).
+- Um provedor só vê e altera os próprios roteadores e padrões.
+- Validação antes do envio: senha fraca, IP fora da rede privada, DHCP fora da rede, porta 7547 do TR-069.
+
+**Laboratório**
+- Perfis simulados com os campos novos (W4-300F, EG8145V5, H199A, EX-AX3000, EX-BE9000) e um TP-Link EC220-G5
+  "não testado". `laboratorio/testar-marcas.js` testa cada marca e gera o relatório.
+- `LAB_DESLOCAMENTO=200` sobe o laboratório em outras portas quando já há outro rodando no computador.
+
+**Verificado**: todos os `testes/teste-*.js` (novo: `teste-config-roteador.js` — permissões, isolamento entre
+provedores, código do autenticador, marca não testada bloqueada, lote parando no primeiro erro, senha fora das
+respostas e do registro); laboratório com GenieACS real e roteadores simulados; telas em PC e celular, claro e escuro.
+**Pendente**: testar num roteador real, um por vez e com autorização (os caminhos X_HW_* e X_ZTE-COM_* ainda são
+hipóteses); o painel do provedor (entrada pelo DMK Prisma) ainda não configura, porque essa entrada não tem o
+código do autenticador.
+
 ## 1.10.0 — ver a versão e atualizar pelo painel (15/12/2026)
 A Central mostra a versão em uso e atualiza o painel sem usar o terminal. Procedimento: `docs/ATUALIZACAO-1.10.0.md`.
 
