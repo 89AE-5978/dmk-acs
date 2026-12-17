@@ -1,10 +1,12 @@
-/* DMK ACS - configuração do roteador pela Central: acesso à tela, acesso remoto e rede local; padrões do
- * provedor aplicados a um ou vários roteadores (o primeiro confere antes dos outros); mapa de marcas.
+/* DMK ACS - configuração do roteador pela Central e pelo painel do provedor (1.12.0): acesso à tela,
+ * acesso remoto e rede local; padrões do provedor aplicados a um ou vários roteadores (o primeiro confere
+ * antes dos outros); mapa de marcas (só Central); autenticador do provedor (ativação e situação).
  * Toda mudança: prévia no servidor (o que vai mudar), avisos (rede local, acesso remoto) e código do
- * app autenticador. Senha nunca aparece: o campo de senha fica sempre vazio ("em branco = manter"). */
+ * app autenticador (do admin na Central, do provedor no painel dele). Senha nunca aparece: o campo de
+ * senha fica sempre vazio ("em branco = manter"). */
 'use strict';
 (() => {
-  const { el, esc, ic, avisar, api, campo, erroNoCampo, botaoCarregando, carregandoHtml, vazioHtml, falhaNaTela, fimDeSessao, dataHora, haQuanto, confirmar, abrirJanela, seletor } = window.DMK;
+  const { el, esc, ic, avisar, api, campo, erroNoCampo, botaoCarregando, carregandoHtml, vazioHtml, falhaNaTela, fimDeSessao, dataHora, haQuanto, confirmar, abrirJanela, seletor, copiar } = window.DMK;
   const SELO = { criada: 'espera', aguardando: 'espera', enviada: 'espera', enviando: 'espera', pendente: 'inv-neutro', confirmada: 'ok', erro: 'desl', 'nao-enviado': 'inv-neutro', 'sem-mudanca': 'ok' };
   const SELO_MAPA = { 'nao-testada': 'desl', simulador: 'espera', real: 'ok' };
   const ROTULOS = {
@@ -128,7 +130,8 @@
   const listaMudancas = (m) => m.map((x) => (x.campo === 'acessoSenha' ? `${ROTULOS[x.campo]}: nova (não aparece)` : `${ROTULOS[x.campo]}: ${textoValor(x.campo, x.de)} → ${textoValor(x.campo, x.para)}`));
 
   // ------------------------------------------------------------ aba "Configurar" (um roteador)
-  function abaConfigurar(corpo, j, { url, pedirCodigo, tratarErro = tratarPadrao }) {
+  function abaConfigurar(corpo, j, { url, pedirCodigo, tratarErro = tratarPadrao, lado = 'central' }) {
+    const provedor = lado === 'provedor';
     j.rodape.innerHTML = '';
     corpo.innerHTML = carregandoHtml('Lendo a configuração do roteador…');
     let temporizador = null;
@@ -145,16 +148,18 @@
       corpo.classList.add('cfg-aba');
       const m = d.mapa;
       const topo = el(`<div class="cfg-topo"><div class="cfg-modelo"><strong></strong><small class="fraco"></small></div><span class="selo"></span></div>`);
-      topo.querySelector('strong').textContent = `${d.roteador.fabricante} ${d.roteador.produto}`;
-      topo.querySelector('small').textContent = `${d.roteador.dadosModelo || 'modelo de dados não informado'}${m ? ` · mapa ${m.marca} ${m.modelo}` : ''}`;
+      const nomeModelo = d.roteador.nomeModelo && d.roteador.nomeModelo !== d.roteador.produto ? d.roteador.nomeModelo : d.roteador.produto;
+      topo.querySelector('strong').textContent = `${d.roteador.fabricante} ${nomeModelo}`;
+      topo.querySelector('small').textContent = [d.roteador.dadosModelo || 'modelo de dados não informado', d.roteador.hardware ? `hardware ${d.roteador.hardware}` : '', m ? `mapa ${m.marca} ${m.modelo}` : ''].filter(Boolean).join(' · ');
       const selo = topo.querySelector('.selo');
       selo.className = `selo ${m ? SELO_MAPA[m.situacao] : 'desl'}`;
       selo.textContent = m ? m.rotuloSituacao : 'Fora do mapa';
       corpo.append(topo);
       if (!m || !m.liberado) {
-        corpo.append(el(`<div class="aviso-caixa atencao">${ic('alerta')}<span>${!m ? 'Este modelo ainda não está no mapa de marcas: o painel não sabe onde fica cada campo nele. Alteração bloqueada.' : `${esc(m.marca)} ${esc(m.modelo)} ainda não foi testado: alteração bloqueada. Teste no laboratório e marque a situação em "Marcas".`}</span></div>`));
+        const fim = provedor ? ' Fale com a DMK para incluir e testar este modelo.' : '';
+        corpo.append(el(`<div class="aviso-caixa atencao">${ic('alerta')}<span>${!m ? `Este modelo ainda não está no mapa de marcas: o painel não sabe onde fica cada campo nele. Alteração bloqueada.${fim}` : `${esc(m.marca)} ${esc(m.modelo)} ainda não foi testado: alteração bloqueada.${provedor ? fim : ' Teste no laboratório e marque a situação em "Marcas".'}`}</span></div>`));
       } else if (m.situacao === 'simulador') {
-        corpo.append(el(`<div class="aviso-caixa">${ic('alerta')}<span>Testado só no simulador. Antes de usar em vários clientes, teste em um roteador real e marque "Testada em roteador real" em Marcas.</span></div>`));
+        corpo.append(el(`<div class="aviso-caixa">${ic('alerta')}<span>${provedor ? 'Testado só no simulador. Aplique primeiro em um roteador de teste e confira na tela dele antes de usar em vários clientes.' : 'Testado só no simulador. Antes de usar em vários clientes, teste em um roteador real e marque "Testada em roteador real" em Marcas.'}</span></div>`));
       }
       const form = formulario(d.campos.filter((c) => c.mapeado || m));
       if (!m || !m.liberado) form.el.querySelectorAll('input').forEach((i) => { i.readOnly = true; });
@@ -213,8 +218,7 @@
   }
 
   // ------------------------------------------------------------ aba "Padrões" do provedor
-  function abaPadroes(corpo, j, { provedor, pedirCodigo, tratarErro = tratarPadrao, campos = CATALOGO }) {
-    const base = `../api/central/provedores/${provedor.id}`;
+  function abaPadroes(corpo, j, { provedor, pedirCodigo, tratarErro = tratarPadrao, campos = CATALOGO, base = `../api/central/provedores/${provedor.id}` }) {
     j.rodape.innerHTML = '';
     corpo.innerHTML = carregandoHtml();
     async function carregar() {
@@ -420,5 +424,184 @@
     }
   }
 
-  window.DMK.ConfigRoteador = { abaConfigurar, abaPadroes, secaoMarcas, formulario };
+  // ------------------------------------------------------------ autenticador do provedor (1.12.0)
+  /** Janela do código de 6 dígitos. acao(codigo, janela) pode lançar erro com campo "codigo". */
+  function janelaCodigo({ titulo, texto, botao, rotulo = 'Código do app autenticador', acao, tratarErro = tratarPadrao }) {
+    const j = abrirJanela({ icone: 'cadeado', titulo, tamanho: 'pequeno', corpo: '<div></div>', rodape: ' ' });
+    const form = el('<form class="form" autocomplete="off"></form>');
+    const c = campo({ rotulo, nome: 'codigo', max: 6, placeholder: '000000', inteiro: true, ajuda: texto });
+    const inp = c.querySelector('input'); inp.inputMode = 'numeric'; inp.classList.add('codigo-6'); inp.autocomplete = 'one-time-code';
+    form.append(c);
+    j.corpo.firstChild.append(form);
+    j.rodape.innerHTML = '';
+    const ok = el(`<button type="button" class="btn primario">${ic('ok')}<span></span></button>`);
+    ok.querySelector('span').textContent = botao;
+    ok.addEventListener('click', async () => {
+      botaoCarregando(ok, true);
+      try { await acao(inp.value, j); } catch (e) { botaoCarregando(ok, false); if (!(e.campo && erroNoCampo(form, e.campo, e.message))) tratarErro(e, j); }
+    });
+    form.addEventListener('submit', (e) => { e.preventDefault(); ok.click(); });
+    j.rodape.append(ok);
+    inp.focus();
+    return j;
+  }
+
+  /**
+   * Painel do provedor: ativa o autenticador do provedor em 2 passos (código de ativação da DMK -> QR ->
+   * 1º código do app). aoAtivar() é chamado depois de ligado.
+   */
+  function abrirAtivacao({ estado = null, tratarErro = tratarPadrao, aoAtivar = () => {} } = {}) {
+    const j = abrirJanela({ icone: 'cadeado', titulo: 'Ativar o autenticador do provedor', sub: 'Uma vez só. Depois, cada mudança nos roteadores pede o código do app.', tamanho: 'medio', corpo: '<div></div>', rodape: ' ' });
+    const caixa = j.corpo.firstChild;
+    function passo1() {
+      caixa.innerHTML = '';
+      j.rodape.innerHTML = '';
+      caixa.append(el(`<div class="aviso-caixa">${ic('cadeado')}<span>Para mudar a configuração dos roteadores pelo painel, o provedor usa um app autenticador (Google Authenticator, Authy ou outro). Peça à DMK o <strong>código de ativação</strong> (vale 24 horas e serve uma vez só).${estado && estado.ativacaoPendente ? ` Há um código válido até ${esc(dataHora(estado.ativacaoExpira))}.` : ''}</span></div>`));
+      const form = el('<form class="form" autocomplete="off"></form>');
+      const c = campo({ rotulo: 'Código de ativação', nome: 'ativacao', max: 14, placeholder: 'XXXX-XXXX-XXXX', inteiro: true });
+      const inp = c.querySelector('input'); inp.autocapitalize = 'characters'; inp.spellcheck = false; inp.classList.add('mono');
+      form.append(c);
+      caixa.append(form);
+      const ok = el(`<button type="button" class="btn primario">${ic('ok')}<span>Continuar</span></button>`);
+      ok.addEventListener('click', async () => {
+        botaoCarregando(ok, true);
+        try { passo2(await api('POST', '../api/provedor/autenticador/iniciar', { ativacao: inp.value })); } catch (e) { botaoCarregando(ok, false); if (!(e.campo && erroNoCampo(form, e.campo, e.message))) tratarErro(e); }
+      });
+      form.addEventListener('submit', (e) => { e.preventDefault(); ok.click(); });
+      j.rodape.append(ok);
+      inp.focus();
+    }
+    function passo2({ token, segredo, qr }) {
+      caixa.innerHTML = '';
+      j.rodape.innerHTML = '';
+      const caixaQr = el(`<div class="qr-caixa"><img alt="QR Code do app autenticador"><div><small class="fraco">No app, toque em "+" e escaneie. Ou digite esta chave:</small>
+        <div class="codigo"><code></code><button type="button" class="fantasma" aria-label="Copiar chave">${ic('copiar')}</button></div>
+        <small class="fraco">Mais de uma pessoa pode escanear agora, cada uma no seu celular.</small></div></div>`);
+      caixaQr.querySelector('img').src = qr;
+      caixaQr.querySelector('code').textContent = segredo.replace(/(.{4})/g, '$1 ').trim();
+      caixaQr.querySelector('button').addEventListener('click', () => copiar(segredo));
+      const form = el('<form class="form" autocomplete="off"></form>');
+      const c = campo({ rotulo: 'Código de 6 dígitos do app', nome: 'codigo', max: 6, placeholder: '000000', inteiro: true });
+      const inp = c.querySelector('input'); inp.inputMode = 'numeric'; inp.classList.add('codigo-6'); inp.autocomplete = 'one-time-code';
+      form.append(c);
+      caixa.append(caixaQr, form);
+      const ok = el(`<button type="button" class="btn primario">${ic('ok')}<span>Ativar</span></button>`);
+      ok.addEventListener('click', async () => {
+        botaoCarregando(ok, true);
+        try {
+          await api('POST', '../api/provedor/autenticador/concluir', { token, codigo: inp.value });
+          j.fechar(); avisar('Autenticador ativado', 'A partir de agora, cada mudança pede o código do app.'); aoAtivar();
+        } catch (e) {
+          botaoCarregando(ok, false);
+          if (e.campo === 'token' || e.campo === 'ativacao') { avisar('Comece de novo', e.message, 'erro'); passo1(); } else if (!(e.campo && erroNoCampo(form, e.campo, e.message))) tratarErro(e);
+        }
+      });
+      form.addEventListener('submit', (e) => { e.preventDefault(); ok.click(); });
+      j.rodape.append(ok);
+      inp.focus();
+    }
+    passo1();
+    return j;
+  }
+
+  /** Painel do provedor: pedirCodigo que usa o autenticador do provedor (e abre a ativação se faltar). */
+  function pedirCodigoProvedor({ tratarErro = tratarPadrao } = {}) {
+    return async function pedir(titulo, texto, botao, acao) {
+      let est;
+      try { est = await api('GET', '../api/provedor/autenticador'); } catch (e) { return tratarErro(e); }
+      if (!est.ativo) return abrirAtivacao({ estado: est, tratarErro, aoAtivar: () => pedir(titulo, texto, botao, acao) });
+      janelaCodigo({
+        titulo, texto, botao, rotulo: 'Código do autenticador do provedor', acao,
+        tratarErro: (e, j) => { if (e.semAutenticador) { j.fechar(); return abrirAtivacao({ tratarErro, aoAtivar: () => pedir(titulo, texto, botao, acao) }); } tratarErro(e); },
+      });
+    };
+  }
+
+  function dadosAutenticador(est) {
+    const itens = [
+      ['cadeado', 'Autenticador do provedor', est.ativo ? 'ativo' : 'não ativado'],
+      ...(est.ativo ? [['relogio', 'Ativado em', `${dataHora(est.ativoEm)}${est.ativadoPor ? ` · ${est.ativadoPor}` : ''}`]] : []),
+      ...(est.ativacaoPendente ? [['etiqueta', 'Código de ativação', `válido até ${dataHora(est.ativacaoExpira)}${est.ativacaoPor ? ` · gerado por ${est.ativacaoPor}` : ''}`]] : []),
+      ...(est.bloqueadoAte ? [['alerta', 'Confirmação bloqueada', `até ${dataHora(est.bloqueadoAte)} (códigos errados)`]] : []),
+    ];
+    const d = el('<div class="dados"></div>');
+    for (const [i, r, v] of itens) {
+      const x = el(`<div class="dado">${ic(i)}<div><small></small><strong></strong></div></div>`);
+      x.querySelector('small').textContent = r; x.querySelector('strong').textContent = v;
+      d.append(x);
+    }
+    return d;
+  }
+
+  /** Painel do provedor: situação do autenticador, ativar e desligar. */
+  function abaAutenticadorProvedor(corpo, j, { tratarErro = tratarPadrao } = {}) {
+    j.rodape.innerHTML = '';
+    corpo.innerHTML = carregandoHtml();
+    async function carregar() {
+      let est;
+      try { est = await api('GET', '../api/provedor/autenticador'); } catch (e) { if (fimDeSessao(e)) return tratarErro(e); return falhaNaTela(corpo, e, carregar); }
+      if (!corpo.isConnected) return;
+      corpo.innerHTML = '';
+      corpo.append(el(`<p class="fraco">Ver a configuração não pede nada. Para <strong>mudar</strong> um roteador ou um padrão, o painel pede o código do app autenticador do provedor: só quem tem o celular cadastrado muda. Cada mudança fica no registro da DMK com o nome de quem fez.</p>`), dadosAutenticador(est));
+      j.rodape.innerHTML = '';
+      if (!est.ativo) {
+        const ativar = el(`<button type="button" class="btn primario">${ic('cadeado')}<span>Ativar</span></button>`);
+        ativar.addEventListener('click', () => abrirAtivacao({ estado: est, tratarErro, aoAtivar: carregar }));
+        j.rodape.append(ativar);
+      } else {
+        const desligar = el(`<button type="button" class="btn perigo">${ic('fechar')}<span>Desligar</span></button>`);
+        desligar.addEventListener('click', () => janelaCodigo({
+          titulo: 'Desligar o autenticador', texto: 'Ninguém muda roteadores pelo painel até ativar de novo (com um código novo da DMK).', botao: 'Desligar', rotulo: 'Código do autenticador do provedor', tratarErro,
+          acao: async (codigo, k) => { await api('DELETE', '../api/provedor/autenticador', { codigo }); k.fechar(); avisar('Autenticador desligado'); carregar(); },
+        }));
+        j.rodape.append(desligar);
+      }
+    }
+    carregar();
+  }
+
+  /** Central: autenticador de um provedor (gerar código de ativação e desligar), com o autenticador do admin. */
+  function abaAutenticadorCentral(corpo, j, { provedor, pedirCodigo, tratarErro = tratarPadrao }) {
+    const url = `../api/central/provedores/${provedor.id}/autenticador`;
+    j.rodape.innerHTML = '';
+    corpo.innerHTML = carregandoHtml();
+    async function carregar() {
+      let est;
+      try { est = await api('GET', url); } catch (e) { if (fimDeSessao(e)) return tratarErro(e); return falhaNaTela(corpo, e, carregar); }
+      if (!corpo.isConnected) return;
+      corpo.innerHTML = '';
+      corpo.append(el(`<p class="fraco">Para o provedor configurar roteadores pelo painel dele, gere um <strong>código de ativação</strong> e passe ao responsável. Ele cadastra o app autenticador do provedor com esse código (vale 24 horas, uma vez só). Depois, cada mudança pelo painel do provedor pede o código desse app.</p>`), dadosAutenticador(est));
+      j.rodape.innerHTML = '';
+      if (est.ativo || est.ativacaoPendente) {
+        const desligar = el(`<button type="button" class="btn perigo">${ic('fechar')}<span>Desligar</span></button>`);
+        desligar.addEventListener('click', () => pedirCodigo('Desligar o autenticador do provedor', `${provedor.nome} deixa de configurar roteadores pelo painel dele. O código de ativação pendente também deixa de valer.`, 'Desligar', async (codigo, k) => {
+          await api('DELETE', url, { codigo }); k.fechar(); avisar('Autenticador do provedor desligado'); carregar();
+        }));
+        j.rodape.append(desligar);
+      }
+      const gerar = el(`<button type="button" class="btn primario">${ic('etiqueta')}<span>${est.ativo ? 'Novo código de ativação' : 'Gerar código de ativação'}</span></button>`);
+      gerar.addEventListener('click', () => pedirCodigo('Código de ativação do provedor', est.ativo ? 'Com o código novo, o provedor cadastra outro celular e o app antigo deixa de valer.' : 'O código aparece uma vez só. Passe ao responsável do provedor.', 'Gerar', async (codigo, k) => {
+        const x = await api('POST', `${url}/ativacao`, { codigo });
+        k.fechar();
+        mostrarAtivacao(x);
+        carregar();
+      }));
+      j.rodape.append(gerar);
+    }
+    function mostrarAtivacao(x) {
+      const k = abrirJanela({ icone: 'cadeado', titulo: 'Código de ativação', sub: `${provedor.nome} · vale até ${dataHora(x.ativacaoExpira)}, uma vez só`, tamanho: 'pequeno', corpo: '<div></div>', rodape: ' ' });
+      const b = el(`<div><div class="codigo"><code class="mono"></code><button type="button" class="fantasma" aria-label="Copiar">${ic('copiar')}</button></div>
+        <p class="fraco pequeno">Ele não aparece de novo. No painel do provedor: Configuração → Autenticador → Ativar.</p></div>`);
+      b.querySelector('code').textContent = x.codigo;
+      b.querySelector('button').addEventListener('click', () => copiar(x.codigo));
+      k.corpo.firstChild.append(b);
+      k.rodape.innerHTML = '';
+      const ok = el(`<button type="button" class="btn primario">${ic('ok')}<span>Pronto</span></button>`);
+      ok.addEventListener('click', () => k.fechar());
+      k.rodape.append(ok);
+    }
+    carregar();
+  }
+
+  window.DMK.ConfigRoteador = { abaConfigurar, abaPadroes, secaoMarcas, formulario, janelaCodigo, abrirAtivacao, pedirCodigoProvedor, abaAutenticadorProvedor, abaAutenticadorCentral };
 })();

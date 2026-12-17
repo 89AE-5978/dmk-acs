@@ -4,7 +4,10 @@
  *
  * Os nomes mudam por modelo de dados (TR-098 "InternetGatewayDevice." x TR-181 "Device.") e por
  * fabricante (campos próprios, como X_HW_* da Huawei e X_ZTE-COM_* da ZTE). Cada entrada diz:
- *   - como reconhecer o roteador (fabricante + modelo informados no Inform);
+ *   - como reconhecer o roteador: fabricante e ProductClass do Inform (regex) e, quando o ProductClass é
+ *     genérico (ex.: "IGD", usado por vários modelos), também o nome do modelo (DeviceInfo.ModelName) e a
+ *     versão de hardware (DeviceInfo.HardwareVersion). Todo critério declarado precisa bater; campo que o
+ *     roteador ainda não informou NÃO bate (melhor bloquear do que mandar para o modelo errado);
  *   - o caminho de cada campo (só os campos mapeados aparecem para configurar);
  *   - a situação: "nao-testada" (alteração bloqueada), "simulador" (testada no laboratório) ou
  *     "real" (testada num roteador de verdade). A Central pode marcar "real" depois do teste no campo;
@@ -96,6 +99,29 @@ const MAPA = [
     notas: ['TR-181 com WAN no IP.Interface.1: a rede local é o IP.Interface.2 (o número muda por modelo).'],
   },
   {
+    // Archer C20 v5 real (ficha do provedor STARNET): ProductClass "IGD" é genérico (outros TP-Link e outras
+    // marcas usam o mesmo), então o reconhecimento exige também o modelo e o hardware v5.
+    id: 'tplink-archer-c20-v5', marca: 'TP-Link', modelo: 'Archer C20 v5', dados: 'TR-098',
+    fabricante: /^tp-?link$/i, produto: /^(IGD|Archer[ _-]?C20)$/i, nomeModelo: /^Archer[ _-]?C20$/i, hardware: /^Archer[ _-]?C20 v5(\s|$)/i,
+    situacao: 'simulador',
+    caminhos: {
+      acessoUsuario: 'InternetGatewayDevice.X_TP_UserCfg.AdminName',
+      acessoSenha: 'InternetGatewayDevice.X_TP_UserCfg.AdminPwd',
+      ...remoto98,
+      remotoOrigem: {
+        inicio: `${UI98}.RemoteAccess.X_TP_StartIP`,
+        fim: `${UI98}.RemoteAccess.X_TP_EndIP`,
+      },
+      ...lan98,
+    },
+    notas: [
+      'Reconhecido por fabricante TP-Link + ProductClass IGD + modelo "Archer C20" + hardware "Archer C20 v5". Outro "IGD" (outro modelo, outra versão ou sem modelo informado) fica fora do mapa.',
+      'Dados do aparelho real: firmware 3.16.0 0.9.1 v6038.0 Build 190617 Rel.36175n, OUI CC32E5, PPPoE, IP de internet em CGNAT (100.64.x).',
+      'Usuário e senha da tela pelo X_TP_UserCfg e origem liberada pelo X_TP_StartIP/EndIP: hipóteses de nome (não há documentação pública). Use "Ler do roteador" no real: campo que ele não tiver aparece como não informado e não é enviado.',
+      'Acesso remoto e rede local pelos caminhos TR-098 padrão (UserInterface.RemoteAccess e LANHostConfigManagement).',
+    ],
+  },
+  {
     id: 'tplink-ec220-g5', marca: 'TP-Link', modelo: 'EC220-G5', dados: 'TR-098',
     fabricante: /tp-?link/i, produto: /^EC220/i,
     situacao: 'nao-testada',
@@ -110,9 +136,16 @@ const SITUACOES = {
   real: 'Testada em roteador real',
 };
 
-/** Entrada do mapa para o roteador (fabricante + modelo + modelo de dados), ou null. */
-function acharMapa(fabricante, produto, dados) {
-  return MAPA.find((m) => m.fabricante.test(String(fabricante || '')) && m.produto.test(String(produto || '')) && (!dados || m.dados === dados)) || null;
+/**
+ * Entrada do mapa para o roteador, ou null. id: { fabricante, produto (ProductClass), nomeModelo
+ * (DeviceInfo.ModelName), hardware (DeviceInfo.HardwareVersion), dados ("TR-098" | "TR-181") }.
+ * Aceita também a forma antiga acharMapa(fabricante, produto, dados).
+ */
+function acharMapa(id, produto, dados) {
+  const x = id && typeof id === 'object' ? id : { fabricante: id, produto, dados };
+  const bate = (re, v) => !re || (v != null && String(v) !== '' && re.test(String(v)));
+  return MAPA.find((m) => m.fabricante.test(String(x.fabricante || '')) && m.produto.test(String(x.produto || ''))
+    && bate(m.nomeModelo, x.nomeModelo) && bate(m.hardware, x.hardware) && (!x.dados || m.dados === x.dados)) || null;
 }
 
 module.exports = { MAPA, SITUACOES, acharMapa };

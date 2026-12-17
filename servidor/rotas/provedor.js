@@ -14,6 +14,7 @@ module.exports = function rotasProvedor(ctx) {
     if (!p.ativo) throw Object.assign(new Error('O módulo ACS está desativado para este provedor. Fale com a DMK.'), { status: 403, desativado: true });
     return { s, p };
   }
+  ctx.provedorAtivo = provedorAtivo;   // também para a configuração dos roteadores (rotas/config.js)
 
   rota('GET', '/api/provedor/info', async (req, res) => {
     const { s, p } = provedorAtivo(req);

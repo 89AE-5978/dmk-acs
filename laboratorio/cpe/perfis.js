@@ -53,7 +53,7 @@ function regraDhcp98(nome, valor, tipo, cpe, lista) {
   return rede(ipN(valor)) === rede(ip) ? 0 : 9007;
 }
 /** Senha da tela do roteador: o firmware recusa senha curta (hipótese comum: mínimo 8). */
-const regraSenhaTela = (nome, valor) => (/(Password|AdminPassword)$/.test(nome) && !/ManagementServer|PPP|WANPPP/.test(nome) && String(valor).length < 8 ? 9007 : 0);
+const regraSenhaTela = (nome, valor) => (/(Password|AdminPassword|AdminPwd)$/.test(nome) && !/ManagementServer|PPP|WANPPP/.test(nome) && String(valor).length < 8 ? 9007 : 0);
 
 function hosts98(lista) {
   const o = { 'InternetGatewayDevice.LANDevice.1.Hosts.HostNumberOfEntries': U(lista.length) };
@@ -373,4 +373,41 @@ function tplinkEc220({ serial = 'TPLAB0EC220', pppoe = 'starnet.pedro', acs } = 
   };
 }
 
-module.exports = { w4300f, huawei, tr181, zteH199a, tr181Completo, tplinkEc220, regrasW4300f };
+/**
+ * TP-Link Archer C20 v5 (TR-098). Identificação igual à do aparelho real da ficha do provedor
+ * (fabricante, ProductClass "IGD", modelo, descrição, hardware, firmware, OUI); serial, MACs, login,
+ * nomes e IPs são FICTÍCIOS. PPPoE com IP de internet em CGNAT (100.64.x).
+ * Usuário/senha da tela (X_TP_UserCfg) e origem do acesso remoto (X_TP_StartIP/EndIP) seguem o mapa de
+ * marcas: hipóteses de nome até o teste no roteador real.
+ */
+function archerC20({ serial = 'CC32E5LAB0001', pppoe = 'starnet.lucas', acs, modelo = 'Archer C20', hardware = 'Archer C20 v5 00000005', nome = 'TP-Link Archer C20 v5', mac = 'CC:32:E5:0A:0B:01' } = {}) {
+  const W = 'InternetGatewayDevice.WANDevice.1.WANConnectionDevice.1.WANPPPConnection.1';
+  return {
+    nome,
+    deviceId: { Manufacturer: 'TP-Link', OUI: 'CC32E5', ProductClass: 'IGD', SerialNumber: serial },
+    acs,
+    params: {
+      'InternetGatewayDevice.DeviceSummary': S('InternetGatewayDevice:1.4[](Baseline:1, EthernetLAN:1, WiFiLAN:1)'),
+      'InternetGatewayDevice.DeviceInfo.Manufacturer': S('TP-Link'), 'InternetGatewayDevice.DeviceInfo.ManufacturerOUI': S('CC32E5'),
+      'InternetGatewayDevice.DeviceInfo.ModelName': S(modelo), 'InternetGatewayDevice.DeviceInfo.Description': S('AC750 Wireless Dual Band Router'),
+      'InternetGatewayDevice.DeviceInfo.ProductClass': S('IGD'), 'InternetGatewayDevice.DeviceInfo.SerialNumber': S(serial),
+      'InternetGatewayDevice.DeviceInfo.HardwareVersion': S(hardware), 'InternetGatewayDevice.DeviceInfo.SoftwareVersion': S('3.16.0 0.9.1 v6038.0 Build 190617 Rel.36175n'),
+      'InternetGatewayDevice.DeviceInfo.ProvisioningCode': S(''), 'InternetGatewayDevice.DeviceInfo.UpTime': U(7560),
+      ...managementServer('InternetGatewayDevice'),
+      [`${W}.Enable`]: B(true, true), [`${W}.Username`]: S(pppoe, true), [`${W}.Password`]: SENHA(),
+      [`${W}.ConnectionStatus`]: S('Connected'), [`${W}.ExternalIPAddress`]: S('100.64.1.245'), [`${W}.MACAddress`]: S(mac),
+      ...wlan98(1, { ssid: 'LUCAS_2G', canal: 6, auto: true, possiveis: '1-13', padrao: 'b,g,n', associados: [['5C:CF:7F:44:55:01', '192.168.0.101']] }),
+      ...wlan98(2, { ssid: 'LUCAS_5G', canal: 36, auto: true, possiveis: '36,40,44,48,149,153,157,161', padrao: 'a,n,ac' }),
+      'InternetGatewayDevice.X_TP_UserCfg.AdminName': S('admin', true), 'InternetGatewayDevice.X_TP_UserCfg.AdminPwd': SENHA(),
+      ...remoto98(80),
+      'InternetGatewayDevice.UserInterface.RemoteAccess.X_TP_StartIP': S('0.0.0.0', true), 'InternetGatewayDevice.UserInterface.RemoteAccess.X_TP_EndIP': S('0.0.0.0', true),
+      ...lan98('192.168.0.1', '192.168.0.100', '192.168.0.199'),
+      ...hosts98([['celular-lucas', '5C:CF:7F:44:55:01', '192.168.0.101', '802.11']]),
+    },
+    regras: { setParameterValue: (n, valor, tipo, cpe, lista) => regraSenhaTela(n, valor) || regraDhcp98(n, valor, tipo, cpe, lista) },
+  };
+}
+/** Isca: outro TP-Link que também se apresenta como "IGD" (Archer C50 v4, fictício). Precisa ficar FORA do mapa. */
+const archerC50Isca = ({ acs } = {}) => archerC20({ acs, serial: 'CC32E5LAB0050', pppoe: 'starnet.rita', modelo: 'Archer C50', hardware: 'Archer C50 v4 00000004', nome: 'TP-Link Archer C50 "IGD" (isca, fora do mapa)', mac: 'CC:32:E5:0A:0B:50' });
+
+module.exports = { w4300f, huawei, tr181, zteH199a, tr181Completo, tplinkEc220, archerC20, archerC50Isca, regrasW4300f };

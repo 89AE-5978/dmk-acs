@@ -133,6 +133,8 @@ function conferirLan({ lanIp, lanMascara, dhcpInicio, dhcpFim }) {
 const caminhosDe = (cam) => (typeof cam === 'string' ? [cam] : cam ? [cam.inicio, cam.fim] : []);
 const PROJECAO = [...new Set(['_id', '_lastInform', '_deviceId._Manufacturer', '_deviceId._ProductClass', '_deviceId._SerialNumber',
   'InternetGatewayDevice.DeviceInfo.SoftwareVersion', 'Device.DeviceInfo.SoftwareVersion',
+  // Reconhecimento quando o ProductClass é genérico ("IGD"): nome do modelo e versão de hardware
+  'InternetGatewayDevice.DeviceInfo.ModelName', 'Device.DeviceInfo.ModelName', 'InternetGatewayDevice.DeviceInfo.HardwareVersion', 'Device.DeviceInfo.HardwareVersion',
   ...MAPA.flatMap((m) => Object.values(m.caminhos).flatMap(caminhosDe))])];
 
 function valorAtual(doc, campo, cam) {
@@ -265,13 +267,14 @@ function criarConfigRoteador({ nbi, dados, log = () => {}, esperaPrimeiroMs = 90
     if (!doc) throw Object.assign(new Error('Roteador não encontrado nesta conta.'), { status: 404 });
     return doc;
   }
-  const identificacao = (doc) => ({ fabricante: String(no(doc, '_deviceId._Manufacturer') || ''), produto: String(no(doc, '_deviceId._ProductClass') || ''), dadosModelo: modeloDe(doc) });
-  const mapaDe = (doc) => { const i = identificacao(doc); return acharMapa(i.fabricante, i.produto, i.dadosModelo); };
+  const info = (doc, campo) => String(valorDe(no(doc, `InternetGatewayDevice.DeviceInfo.${campo}`)) ?? valorDe(no(doc, `Device.DeviceInfo.${campo}`)) ?? '');
+  const identificacao = (doc) => ({ fabricante: String(no(doc, '_deviceId._Manufacturer') || ''), produto: String(no(doc, '_deviceId._ProductClass') || ''), nomeModelo: info(doc, 'ModelName'), hardware: info(doc, 'HardwareVersion'), dadosModelo: modeloDe(doc) });
+  const mapaDe = (doc) => { const i = identificacao(doc); return acharMapa({ ...i, dados: i.dadosModelo }); };
   /** Mapa liberado para alterar (lança 409 se o modelo não tem mapa ou não foi testado). */
   function mapaLiberado(doc) {
     const m = mapaDe(doc);
     const i = identificacao(doc);
-    if (!m) throw Object.assign(new Error(`O modelo ${i.fabricante} ${i.produto} ainda não está no mapa de marcas: alteração bloqueada. Teste no laboratório e acrescente ao mapa antes.`), { status: 409, bloqueado: true });
+    if (!m) throw Object.assign(new Error(`O modelo ${i.fabricante} ${i.nomeModelo && i.nomeModelo !== i.produto ? `${i.nomeModelo} (${i.produto})` : i.produto}${i.hardware ? `, hardware ${i.hardware}` : ''} ainda não está no mapa de marcas: alteração bloqueada. Teste no laboratório e acrescente ao mapa antes.`), { status: 409, bloqueado: true });
     if (situacaoDe(m).situacao === 'nao-testada') throw Object.assign(new Error(`${m.marca} ${m.modelo} ainda não foi testado: alteração bloqueada. Teste no laboratório antes de usar.`), { status: 409, bloqueado: true });
     return m;
   }
@@ -359,7 +362,13 @@ function criarConfigRoteador({ nbi, dados, log = () => {}, esperaPrimeiroMs = 90
   /** Pede ao roteador a leitura dos campos do mapa, objeto por objeto (objeto que ele não tem é pulado). */
   async function lerDoRoteador(id) {
     const doc = await documento(id);
-    const m = mapaDe(doc);
+    let m = mapaDe(doc);
+    if (!m) {
+      // Fora do mapa: talvez só falte o nome do modelo e o hardware (ProductClass genérico, ex.: "IGD")
+      const raiz = modeloDe(doc) === 'TR-181' ? 'Device' : 'InternetGatewayDevice';
+      try { await nbi.tarefa(id, { name: 'getParameterValues', parameterNames: [`${raiz}.DeviceInfo.ModelName`, `${raiz}.DeviceInfo.HardwareVersion`] }); } catch (e) { if (e.status !== 422) throw e; }
+      m = mapaDe(await documento(id));
+    }
     if (!m) throw Object.assign(new Error('Este modelo ainda não está no mapa de marcas: não há o que ler.'), { status: 409 });
     // Sem ponto no final: o GenieACS recusa "Objeto." ("Invalid parameter path") quando ainda não conhece o objeto.
     const objetos = [...new Set(Object.values(m.caminhos).flatMap(caminhosDe).map((c) => c.replace(/\.[^.]+$/, '')))];

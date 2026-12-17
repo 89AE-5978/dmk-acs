@@ -508,7 +508,7 @@ rota('GET', '/app/sw.js', async (req, res) => arquivo(req, res, 'app-sw.js'));
 rota('GET', '/assets/([a-z0-9-]+\\.(?:css|js|svg|png))', async (req, res, m) => arquivo(req, res, 'assets/' + m[1]));
 rota('GET', '/saude', async (req, res) => enviar(res, 200, { ok: true, versao: VERSAO, scriptsNoAcs: estadoAcs.scriptsOk, erroAcs: estadoAcs.erro || undefined }));
 
-for (const m of ['acesso', 'central', 'config', 'provedor', 'app', 'inventario', 'integracao']) require(`./rotas/${m}`)(ctx);
+for (const m of ['acesso', 'central', 'provedor', 'config', 'app', 'inventario', 'integracao']) require(`./rotas/${m}`)(ctx);
 
 const servidor = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://local');
@@ -524,7 +524,7 @@ const servidor = http.createServer(async (req, res) => {
     const status = e.status || 500;
     if (e.detalhe) log(`ACS: falha em ${e.detalhe}`);
     if (status >= 500 && status !== 502 && status !== 504) log(`ERRO ${req.method} ${url.pathname}: ${e.stack || e.message}`);
-    if (!res.headersSent) enviar(res, status, { erro: status >= 500 && !e.status ? 'Erro interno. Tente de novo.' : e.message, campo: e.campo, desativado: e.desativado || undefined, reiniciar: e.reiniciar || undefined, confirmar: e.confirmar || undefined, bloqueado: e.bloqueado || undefined });
+    if (!res.headersSent) enviar(res, status, { erro: status >= 500 && !e.status ? 'Erro interno. Tente de novo.' : e.message, campo: e.campo, desativado: e.desativado || undefined, reiniciar: e.reiniciar || undefined, confirmar: e.confirmar || undefined, bloqueado: e.bloqueado || undefined, semAutenticador: e.semAutenticador || undefined });
   }
 });
 

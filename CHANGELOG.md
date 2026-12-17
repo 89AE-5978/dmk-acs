@@ -4,6 +4,59 @@ A versão em uso fica em `VERSION`. O atualizador da VPS (`vps/atualizar.sh`) co
 testa a nova (`testes/teste-*.js`) antes de trocar e recusa versão mais antiga sem `--voltar`.
 Procedimento de cada atualização com mudança de comportamento: `docs/ATUALIZACAO-<versão>.md`.
 
+## 1.12.0 — Archer C20 e configurar pelo painel do provedor (17/12/2026) — em validação
+Objetivo: (1) reconhecer o TP-Link Archer C20 v5 real do provedor STARNET e configurá-lo; (2) o painel do provedor
+(entrada pelo DMK Prisma) configurar roteadores como a Central, sem perder a segurança. Procedimento:
+`docs/ATUALIZACAO-1.12.0.md`. Relatório por marca: `docs/MARCAS-CONFIGURACAO.md`. PR: #12.
+
+**TP-Link Archer C20 v5 no mapa de marcas** (situação: testada no simulador)
+- Todos os campos que o painel configura: usuário e senha da tela, acesso remoto (ligar, porta, origem liberada),
+  IP e máscara da rede local e faixa do DHCP.
+- Reconhecimento: o ProductClass "IGD" é genérico (outros TP-Link e outras marcas usam). O painel exige também
+  fabricante TP-Link, modelo "Archer C20" (DeviceInfo.ModelName) e hardware "Archer C20 v5". Se o roteador ainda
+  não informou o modelo, fica fora do mapa (bloqueado); **Ler do roteador** lê modelo e hardware antes.
+- Os nomes de fabricante X_TP_* (usuário/senha da tela e origem) são hipótese: não há documentação pública.
+  Acesso remoto e rede local usam os caminhos TR-098 padrão.
+- A ficha Configurar mostra o nome do modelo e o hardware, não só o ProductClass.
+
+**Painel do provedor: Configurar, Padrões e lote**
+- Ficha do roteador → aba **Configurar** (a mesma da Central).
+- Botão **Configuração** → abas **Padrões** (criar, editar, verificar e aplicar em lote) e **Autenticador**.
+- A seção Marcas (situação dos modelos) continua só na Central.
+
+**Segurança: autenticador do provedor** — por que este caminho
+- O ticket do Prisma prova qual é o provedor, mas não quem está na tela. Sem um segundo fator, qualquer pessoa com
+  acesso ao Prisma (ou uma sessão roubada) mudaria senha e rede de todos os roteadores do provedor.
+- Cada provedor tem o seu app autenticador. A **Central** (admin com autenticador) gera um **código de ativação**
+  (vale 24 h, uma vez só, guardado só em hash). O provedor ativa com esse código, escaneia o QR e confirma o
+  primeiro código. Mais de um celular pode escanear na ativação.
+- Toda mudança pelo painel do provedor pede o código desse app (o mesmo código não vale duas vezes). Ver e conferir
+  (prévia, Verificar) não pedem código. 5 códigos errados bloqueiam a confirmação por 15 min (dobra até 24 h); o
+  bloqueio por IP do painel também vale.
+- A DMK liga e desliga pela Central (ficha do provedor → aba **Autenticador**). Provedor desativado não vê nada;
+  provedor excluído perde o autenticador.
+- Isolamento: no painel do provedor, o provedor vem sempre da sessão, nunca da URL. Roteador, padrão ou lote de
+  outro provedor dá 404, e um roteador de outro provedor no lote derruba o pedido inteiro.
+- Registro de acessos: quem (nome do Prisma + provedor), por onde (central ou provedor), roteador e o que mudou
+  (senha só pelo nome do campo). Novos eventos: ativação gerada, ativação errada, autenticador ativado, desligado,
+  código errado e bloqueio.
+- Alternativas descartadas: reaproveitar o autenticador do admin (o provedor teria acesso de admin); pedir só
+  confirmação na tela (não protege contra sessão roubada); autenticador por usuário do Prisma (o DMK ACS não tem
+  cadastro desses usuários; fica para quando o Prisma mandar um id estável de usuário).
+
+**Laboratório**
+- Perfis novos: TP-Link Archer C20 v5 (identificação igual à do aparelho real; serial, login e IPs fictícios) e
+  uma isca TP-Link Archer C50 também "IGD", que precisa ficar fora do mapa.
+- `testar-marcas.js` também testa o painel do provedor (ativação, autenticador, isolamento, registro) e mostra no
+  relatório como cada modelo é reconhecido.
+
+**Verificado**: todos os `testes/teste-*.js` (novo: `teste-config-provedor.js` — reconhecimento do Archer C20 sem
+confundir com outro "IGD", provedor sem autenticador não muda, ativação só pela Central, código errado, reusado e
+bloqueio, isolamento, provedor desativado, registro, segredos fora das respostas e dos arquivos); laboratório com
+GenieACS real; telas em PC e celular, claro e escuro.
+**Pendente**: testar no Archer C20 real, um por vez e com o "sim" do usuário (confirmar os nomes X_TP_*; depois
+marcar "Testada em roteador real"); ativar o autenticador do STARNET pela Central quando a versão estiver no ar.
+
 ## 1.11.0 — configurar o roteador pelo painel (17/12/2026) — em validação
 Objetivo: mudar a configuração do roteador pela Central, um por vez ou em lote, com segurança. Procedimento:
 `docs/ATUALIZACAO-1.11.0.md`. Relatório por marca: `docs/MARCAS-CONFIGURACAO.md`.
