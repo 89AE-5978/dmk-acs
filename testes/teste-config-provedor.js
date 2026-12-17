@@ -172,7 +172,7 @@ const nbiFalsa = http.createServer((req, res) => {
   assert.equal(r.json.roteador.nomeModelo, 'Archer C20'); assert.equal(r.json.roteador.hardware, 'Archer C20 v5 00000005');
   assert.equal(r.json.mapa.situacao, 'simulador'); assert.equal(r.json.mapa.liberado, true);
   assert.equal(campo(r.json, 'remotoOrigem').valor, '', 'origem 0.0.0.0 = qualquer');
-  assert.deepEqual(r.json.campos.filter((c) => c.mapeado).map((c) => c.id), ['acessoUsuario', 'acessoSenha', 'remotoLigado', 'remotoPorta', 'remotoOrigem', 'lanIp', 'lanMascara', 'dhcpInicio', 'dhcpFim', 'pppoeUsuario', 'pppoeSenha', 'dnsLan', 'ntpServidor', 'fuso'], 'todos os campos configuráveis');
+  assert.deepEqual(r.json.campos.filter((c) => c.mapeado).map((c) => c.id), ['acessoUsuario', 'acessoSenha', 'remotoLigado', 'remotoPorta', 'remotoOrigem', 'lanIp', 'lanMascara', 'dhcpInicio', 'dhcpFim', 'dhcpConcessao', 'pppoeUsuario', 'pppoeSenha', 'wifi24Largura', 'wifi24Seguranca', 'wifi24Visivel', 'wifi5Largura', 'wifi5Seguranca', 'wifi5Visivel', 'dnsLan', 'ntpServidor', 'fuso', 'upnp'], 'todos os campos configuráveis (1.13.0: concessão, rádios e UPnP)');
   assert.equal(campo(r.json, 'pppoeUsuario').valor, 'cliente.a-1'); assert.equal(campo(r.json, 'fuso').valor, '-03:00'); assert.equal(campo(r.json, 'pppoeSenha').valor, null, 'senha PPPoE nunca volta');
   for (const id of ['C50', 'OUTRA']) {
     r = await st('GET', URL_P(id));

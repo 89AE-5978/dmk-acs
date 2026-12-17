@@ -383,8 +383,18 @@ function contato(id) {
     const appBia = navegador();
     await appBia('POST', '/api/app/entrar', { usuario: 'bia.avulsa', senha: bia.senhaInicial });
     await appBia('POST', '/api/app/senha', { atual: bia.senhaInicial, nova: 'Bia#Casa2026x', confirmar: 'Bia#Casa2026x' });
+    // 1.13.0: cliente novo começa com 1 roteador; o 2º fica fora do app até a Central aumentar o limite (1 a 5)
     r = await appBia('GET', '/api/app/eu');
-    assert.deepEqual(r.json.roteadores.map((x) => x.id).sort(), ['AV-BIA', 'AV-W4']);
+    assert.deepEqual(r.json.roteadores.map((x) => x.id), ['AV-BIA']); assert.equal(r.json.acimaDoLimite, 1); assert.equal(r.json.limite, 1);
+    r = await appBia('POST', '/api/app/roteadores/AV-W4/wifi', { ssid: 'BIA 2G' });
+    assert.equal(r.status, 403, 'roteador acima do limite: o app não muda'); assert.match(r.json.erro, /limite/);
+    const resumoAv = (await central('GET', '/api/central/resumo')).json.avulsos.find((x) => x.codigo === bia.cliente.codigo);
+    assert.deepEqual(resumoAv.roteadores.map((x) => [x.id, x.liberado]), [['AV-BIA', true], ['AV-W4', false]]); assert.equal(resumoAv.acimaDoLimite, 1);
+    for (const x of [0, 6, 'dois']) assert.equal((await central('PUT', `/api/central/avulsos/${bia.cliente.codigo}`, { limiteRoteadores: x })).json.campo, 'limiteRoteadores', `limite ${x} recusado`);
+    r = await central('PUT', `/api/central/avulsos/${bia.cliente.codigo}`, { limiteRoteadores: '2' });
+    assert.equal(r.status, 200); assert.equal(r.json.limiteRoteadores, 2);
+    r = await appBia('GET', '/api/app/eu');
+    assert.deepEqual(r.json.roteadores.map((x) => x.id).sort(), ['AV-BIA', 'AV-W4']); assert.equal(r.json.acimaDoLimite, 0);
     assert.ok(r.json.roteadores.find((x) => x.id === 'AV-BIA').ligadoDesde !== undefined);
     modo['AV-BIA'] = 'aplica';
     r = await appBia('POST', '/api/app/roteadores/AV-BIA/wifi', { ssid: 'CASA BIA', senha: SENHA2 });

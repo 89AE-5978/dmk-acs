@@ -828,6 +828,14 @@ html[data-theme="dark"] a.btn.primario { color: #062018; }
 .cfg-form { grid-template-columns: minmax(0, 1fr); }
 .cfg-form .rotulo small.ajuda { white-space: normal; overflow-wrap: anywhere; }
 .cfg-form .opcoes-estado button:disabled { opacity: .45; cursor: default; }
+.cfg-lista .seletor { width: 100%; }
+.cfg-lista .seletor:disabled { opacity: .45; cursor: default; }
+/* 1.13.0: cliente avulso com mais de um roteador */
+.av-roteadores { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; }
+.av-roteadores .seletor { flex: 1 1 240px; max-width: 420px; }
+.av-roteador-aba { min-width: 0; }
+.av-roteador-aba > .aviso-caixa, .av-roteadores + .aviso-caixa { margin-bottom: 10px; }
+.txt-perigo { color: var(--perigo); }
 .cfg-nota { display: flex; align-items: center; gap: 6px; margin: 0; }
 .cfg-nota .i { color: var(--marca); }
 .cfg-aba .comandos-wifi h4.secao { margin-top: 0; }

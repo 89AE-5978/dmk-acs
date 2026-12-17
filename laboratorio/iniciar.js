@@ -90,7 +90,7 @@ function iniciarProcesso(nome, arquivo, env) {
   const B = { Authorization: `Bearer ${segredo}` };
   await pedir('PUT', `${painel}/api/integracao/provedores/starnet`, { nome: 'Starnet Fibra (fictício)', enderecoAcs: `http://127.0.0.1:${PORTAS.cwmp}/starnet` }, B);
   await pedir('PUT', `${painel}/api/integracao/provedores/exemplo`, { nome: 'Provedor Exemplo (fictício)', enderecoAcs: `http://127.0.0.1:${PORTAS.cwmp}/exemplo` }, B);
-  await pedir('PUT', `${painel}/api/integracao/provedores/starnet/clientes`, { clientes: { 'starnet.carlos': 'CARLOS ALBERTO TESTE', 'starnet.joao': 'JOÃO DA SILVA TESTE', 'starnet.maria': 'MARIA DE SOUZA TESTE', 'starnet.pedro': 'PEDRO ALVES TESTE', 'starnet.lucas': 'LUCAS PEREIRA TESTE', 'starnet.rita': 'RITA GOMES TESTE' } }, B);
+  await pedir('PUT', `${painel}/api/integracao/provedores/starnet/clientes`, { clientes: { 'starnet.carlos': 'CARLOS ALBERTO TESTE', 'starnet.joao': 'JOÃO DA SILVA TESTE', 'starnet.maria': 'MARIA DE SOUZA TESTE', 'starnet.pedro': 'PEDRO ALVES TESTE', 'starnet.lucas': 'LUCAS PEREIRA TESTE', 'starnet.rita': 'RITA GOMES TESTE', 'starnet.bruna': 'BRUNA COSTA TESTE', 'starnet.diego': 'DIEGO RAMOS TESTE' } }, B);
   await pedir('PUT', `${painel}/api/integracao/provedores/exemplo/clientes`, { clientes: { 'exemplo.ana': 'ANA PAULA TESTE', 'exemplo.bia': 'BEATRIZ LIMA TESTE' } }, B);
 
   // 5) Roteadores simulados
@@ -105,6 +105,8 @@ function iniciarProcesso(nome, arquivo, env) {
     [perfis.tplinkEc220({ acs: acs('starnet') }), 17006],
     [perfis.archerC20({ acs: acs('starnet') }), 17007],
     [perfis.archerC50Isca({ acs: acs('starnet') }), 17008],
+    [perfis.w6_1500({ acs: acs('starnet') }), 17009],
+    [perfis.zteF6600p({ acs: acs('starnet') }), 17010],
   ];
   const cpes = lista.map(([perfil, portaBase]) => {
     const porta = portaBase + DESLOCA;

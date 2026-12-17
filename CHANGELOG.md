@@ -4,6 +4,68 @@ A versão em uso fica em `VERSION`. O atualizador da VPS (`vps/atualizar.sh`) co
 testa a nova (`testes/teste-*.js`) antes de trocar e recusa versão mais antiga sem `--voltar`.
 Procedimento de cada atualização com mudança de comportamento: `docs/ATUALIZACAO-<versão>.md`.
 
+## 1.13.0 — Configuração completa de 5 roteadores e até 5 roteadores por cliente avulso (17/12/2026) — em validação
+Objetivo: (1) cada um dos roteadores pedidos (Intelbras W4-300F e W6-1500, ZTE H199A e F6600P, TP-Link Archer C20 v5)
+com tudo o que ele suporta e o painel sabe configurar; (2) cada cliente avulso com direito a 1 até 5 roteadores.
+Procedimento: `docs/ATUALIZACAO-1.13.0.md`. Relatório por marca: `docs/MARCAS-CONFIGURACAO.md`. PR: #13.
+
+**Modelos** (situação: testada no simulador; nenhum roteador real foi alterado)
+- **Intelbras W6-1500 (novo)**: TR-098, linha Wi-Force. Caminhos do manual TR-069 oficial da Intelbras
+  (X_ITBS_*): conta da tela, acesso remoto, UPnP, IPv6, PPPoE, rede local, NTP e o rádio (largura, modo e
+  segurança). WLAN 1 = 5 GHz, WLAN 2 = 2,4 GHz. Reconhecido por ProductClass "W6-1500" ou genérico + ModelName.
+- **ZTE F6600P (novo)**: TR-098. Conta da tela, acesso remoto com origem, VLAN da internet, rádio Wi-Fi 6 (até
+  160 MHz, WPA3). Nomes ZTE são hipótese (relatos do fórum do GenieACS; não há documentação pública).
+- **Intelbras W4-300F (completado)**: agora com conta da tela e acesso remoto do manual (X_ITBS_*), UPnP, IPv6,
+  concessão do DHCP e rádio 2,4 GHz.
+- **ZTE H199A (completado)**: concessão do DHCP, VLAN da internet e rádio 2,4/5 GHz (largura, WPA2, nome visível).
+  **Correção:** o H199A real se apresenta como "ZXHN H199A"; antes o mapa só aceitava "H199A" e ele ficava fora.
+- **TP-Link Archer C20 v5 (completado, a pedido)**: concessão do DHCP, UPnP e rádio 2,4/5 GHz (hipóteses X_TP_*).
+- Sem confusão entre parecidos: W4-300F x W6-1500 e H199A x F6600P só casam pelo próprio nome; ProductClass
+  genérico ("IGD") só casa com o ModelName certo. Firmware TR-181 desses modelos fica fora até ter entrada TR-181.
+- Cada relatório em `docs/marcas-config/` diz, campo a campo, o que tem fonte e o que é hipótese.
+
+**Grupos e campos novos na aba Configurar** (Central e painel do provedor, onde o modelo tem)
+- Rede local: **tempo de concessão do DHCP** (120 s a 7 dias).
+- Internet: **VLAN** (1 a 4094; mesmo aviso forte do PPPoE; fora dos padrões) e **IPv6** (ligar/desligar).
+- **Wi-Fi 2,4 GHz e Wi-Fi 5 GHz (rede principal)**: largura do canal, modo (Wi-Fi 4/5/6), segurança (WPA2,
+  WPA2/WPA3, WPA3) e nome visível. Cada modelo mostra só as opções que ele aceita (ex.: W6-1500 sem 160 MHz e sem
+  WPA3 sozinho). Mudar o rádio pede um aviso: os aparelhos caem alguns segundos e aparelhos antigos podem não
+  conectar com WPA3/Wi-Fi 6.
+- Serviços: **UPnP**.
+- Padrões do provedor aceitam os campos novos (menos VLAN). O lote pede o aviso do rádio.
+- Por dentro: campo "lista" com tradução por modelo (valor do painel -> valor do roteador), inclusive valor em dois
+  parâmetros (BeaconType + IEEE11iAuthenticationMode); a confirmação pela leitura confere as duas partes.
+
+**Fora desta versão (por quê)**
+- Reserva de IP no DHCP: precisa criar objetos no roteador (AddObject); o painel só muda valores existentes.
+- Origem do acesso remoto da Intelbras (WanAccessRange*) e VLAN da Intelbras: entram depois do teste real.
+- UPnP e IPv6 nos ZTE: os nomes de parâmetro não foram encontrados.
+
+**Cliente avulso: de 1 até 5 roteadores**
+- Ficha do cliente → **Dados** → "Roteadores do cliente" (1 a 5). Cliente novo começa com 1.
+- Os roteadores entram pelo endereço do cliente (…/c/CÓDIGO). Do mais antigo ao mais novo, os primeiros até o
+  limite ficam liberados; os que passam aparecem na Central como "acima do limite" e ficam fora do app (o app
+  recusa mudança neles).
+- Cadastro antigo (sem o campo): o limite é o número de roteadores que ele já tem (até 5), para nada parar.
+- Central: a lista mostra o 1º roteador e "+N"; a ficha tem um seletor do roteador no topo, e todas as abas
+  (Wi-Fi, Canal, Aparelhos, Configurar, Parâmetros) usam o escolhido.
+
+**Verificações**
+- Os 9 `testes/teste-*.js` passam (novo: `teste-config-completa.js`: reconhecimento, mapa, validações, tradução,
+  avisos; `teste-redes-wifi.js` cobre o limite de roteadores do avulso).
+- Laboratório (GenieACS real, portas +200): `testar-marcas.js` tudo OK (126 verificações), com os 5 modelos: cada
+  campo novo, opção fora do modelo recusada, avisos de VLAN e Wi-Fi, lote F6600P → W6-1500 → W4-300F (este último
+  recusa, como esperado). Ver `docs/MARCAS-CONFIGURACAO.md`.
+- Prévia da Central e do painel do provedor em 1366x768 e 375x812, claro e escuro: grupos novos visíveis (W6-1500 e
+  F6600P), listas mostram só as opções do modelo, sem rolagem da página e nada cortado. Campo "Roteadores do
+  cliente" visto no cadastro do avulso. O seletor de roteadores da ficha não foi visto na prévia (o laboratório não
+  tem avulso com roteador); está coberto por `teste-redes-wifi.js`.
+
+**Pendências**
+- Testar cada modelo num roteador real, um por vez, com o "sim" do usuário, e só então marcar "Testada em roteador
+  real". Ver primeiro o ProductClass real do W6-1500 e conferir os nomes ZTE e TP-Link marcados como hipótese.
+- A lista de roteadores ainda mostra o ProductClass ("IGD" no Archer C20).
+
 ## 1.12.0 — Archer C20 e configurar pelo painel do provedor (17/12/2026) — em validação
 Objetivo: (1) reconhecer o TP-Link Archer C20 v5 real do provedor STARNET e configurá-lo; (2) o painel do provedor
 (entrada pelo DMK Prisma) configurar roteadores como a Central, sem perder a segurança; (3) a Central (administrador

@@ -7,7 +7,7 @@
  * Sessão de 30 dias no aparelho (cookie "dmkapp", separado do painel); conta desativada cai na hora.
  */
 module.exports = function rotasApp(ctx) {
-  const { rota, enviar, lerCorpo, contas, seg, guarda, sessoes, ipDe, cookie, definirCookie, Erro400, roteadoresDaChave, roteadorDaChave, validarWifi, trocarWifi, reiniciar, chaveAvulso, validarCanal, trocarCanal, lerAparelhos, canalAtual } = ctx;
+  const { rota, enviar, lerCorpo, contas, seg, guarda, sessoes, ipDe, cookie, definirCookie, Erro400, roteadoresDoAvulso, roteadorLiberadoDoAvulso, validarWifi, trocarWifi, reiniciar, chaveAvulso, validarCanal, trocarCanal, lerAparelhos, canalAtual } = ctx;
 
   function cliente(req) {
     const s = sessoes.obter(cookie(req, 'dmkapp'));
@@ -47,8 +47,10 @@ module.exports = function rotasApp(ctx) {
 
   rota('GET', '/api/app/eu', async (req, res) => {
     const { c } = cliente(req);
-    const roteadores = await roteadoresDaChave(chaveAvulso(c.codigo), {}, {}, `avulso:${c.codigo}`);
-    enviar(res, 200, { nome: c.nome, usuario: c.usuario, trocarSenha: !!c.trocarSenha, roteadores });
+    // 1.13.0: só os roteadores dentro do limite do cadastro (1 a 5); os outros esperam a Central liberar
+    const { roteadores, limite } = await roteadoresDoAvulso(c);
+    const liberados = roteadores.filter((r) => r.liberado);
+    enviar(res, 200, { nome: c.nome, usuario: c.usuario, trocarSenha: !!c.trocarSenha, roteadores: liberados, limite, acimaDoLimite: roteadores.length - liberados.length });
   });
 
   rota('POST', '/api/app/senha', async (req, res) => {
@@ -72,7 +74,7 @@ module.exports = function rotasApp(ctx) {
   rota('POST', '/api/app/roteadores/([^/]+)/(wifi|reiniciar|canal|aparelhos)', async (req, res, m) => {
     const { c } = cliente(req);
     if (c.trocarSenha) throw Object.assign(new Error('Troque a senha provisória antes de continuar.'), { status: 403 });
-    const id = await roteadorDaChave(chaveAvulso(c.codigo), decodeURIComponent(m[1]));
+    const id = await roteadorLiberadoDoAvulso(c, decodeURIComponent(m[1]));
     if (m[2] === 'aparelhos') return enviar(res, 200, await lerAparelhos(id));
     if (m[2] === 'canal') {
       const d = await lerCorpo(req);
