@@ -12,8 +12,10 @@
   const ROTULOS = {
     acessoUsuario: 'Usuário da tela', acessoSenha: 'Senha da tela', remotoLigado: 'Acesso remoto', remotoPorta: 'Porta remota',
     remotoOrigem: 'Origem liberada', lanIp: 'IP da rede local', lanMascara: 'Máscara', dhcpInicio: 'DHCP início', dhcpFim: 'DHCP fim',
+    pppoeUsuario: 'Login PPPoE', pppoeSenha: 'Senha PPPoE', dnsLan: 'DNS', ntpServidor: 'Servidor de hora', fuso: 'Fuso',
   };
-  const GRUPOS = { acesso: ['Acesso à tela do roteador', 'cadeado'], remoto: ['Acesso remoto', 'ip'], lan: ['Rede local e DHCP', 'roteador'] };
+  const GRUPOS = { acesso: ['Acesso à tela do roteador', 'cadeado'], remoto: ['Acesso remoto', 'ip'], lan: ['Rede local e DHCP', 'roteador'], wan: ['Internet (PPPoE)', 'link'], servicos: ['DNS e hora', 'relogio'] };
+  const SECRETOS = ['senha', 'senhaPppoe'];
   const DICAS = {
     acessoUsuario: 'Quem entra na tela do roteador.',
     acessoSenha: 'Forte: 10+ caracteres, 3 tipos (maiúsculas, minúsculas, números, símbolos). Em branco = manter.',
@@ -21,6 +23,11 @@
     remotoOrigem: 'IP, rede (/24) ou faixa (a-b). Vazio = qualquer origem.',
     lanIp: 'Mudar derruba os aparelhos do cliente até renovarem.',
     lanMascara: 'Ex.: 255.255.255.0',
+    pppoeUsuario: 'Errado = cliente sem internet e roteador sem falar com o ACS.',
+    pppoeSenha: 'A do cadastro do cliente. Em branco = manter.',
+    dnsLan: 'Um ou dois IPs. Ex.: 8.8.8.8,1.1.1.1',
+    ntpServidor: 'Ex.: a.st1.ntp.br',
+    fuso: 'Ex.: -03:00 (Brasília)',
   };
   // Os mesmos campos do servidor (lib/config-roteador.js), para o formulário dos padrões
   const CATALOGO = [
@@ -28,6 +35,8 @@
     ['remotoLigado', 'remoto', 'Acesso remoto', 'booleano'], ['remotoPorta', 'remoto', 'Porta do acesso remoto', 'porta'], ['remotoOrigem', 'remoto', 'Origem liberada', 'origem'],
     ['lanIp', 'lan', 'IP do roteador na rede local', 'ipv4'], ['lanMascara', 'lan', 'Máscara da rede local', 'mascara'],
     ['dhcpInicio', 'lan', 'DHCP: primeiro endereço', 'ipv4'], ['dhcpFim', 'lan', 'DHCP: último endereço', 'ipv4'],
+    // PPPoE é de cada cliente: fora dos padrões
+    ['dnsLan', 'servicos', 'DNS entregue aos aparelhos', 'dns'], ['ntpServidor', 'servicos', 'Servidor de hora (NTP)', 'host'], ['fuso', 'servicos', 'Fuso horário', 'fuso'],
   ].map(([id, grupo, rotulo, tipo]) => ({ id, grupo, rotulo, tipo }));
   const tratarPadrao = (e) => avisar('Não deu certo', e.message, 'erro');
   const textoValor = (id, v) => (v === null || v === undefined || v === '' ? (id === 'remotoOrigem' ? 'qualquer' : '—') : v === true ? 'ligado' : v === false ? 'desligado' : String(v));
@@ -48,7 +57,7 @@
       form.addEventListener('submit', (e) => e.preventDefault());
       for (const c of doGrupo) {
         const pode = padrao || (c.mapeado && c.gravavel);
-        const atual = padrao ? '' : !c.mapeado ? 'Este modelo não tem esse campo no mapa.' : !c.informado ? 'Ainda não lido: use "Ler do roteador".' : !c.gravavel ? `Somente leitura · atual: ${textoValor(c.id, c.valor)}` : c.tipo === 'senha' ? DICAS.acessoSenha : `Atual: ${textoValor(c.id, c.valor)}`;
+        const atual = padrao ? '' : !c.mapeado ? 'Este modelo não tem esse campo no mapa.' : !c.informado ? 'Ainda não lido: use "Ler do roteador".' : !c.gravavel ? `Somente leitura · atual: ${textoValor(c.id, c.valor)}` : SECRETOS.includes(c.tipo) ? DICAS[c.id] : `Atual: ${textoValor(c.id, c.valor)}${DICAS[c.id] && ['pppoeUsuario', 'dnsLan', 'fuso'].includes(c.id) ? ` · ${DICAS[c.id]}` : ''}`;
         if (c.tipo === 'booleano') {
           const r = el(`<div class="rotulo inteiro" data-campo="${c.id}"><span></span><div class="opcoes-estado" role="radiogroup"></div><small class="ajuda"></small></div>`);
           r.querySelector('span').textContent = c.rotulo;
@@ -66,12 +75,13 @@
           form.append(r);
           continue;
         }
-        const ehSenha = c.tipo === 'senha';
-        const f = campo({ rotulo: c.rotulo, nome: c.id, tipo: ehSenha ? 'password' : 'text', max: ehSenha ? 32 : 40, placeholder: padrao ? (ehSenha ? 'em branco = sem senha no padrão' : 'em branco = não mexer') : (pode ? (ehSenha ? 'manter a atual' : textoValor(c.id, c.valor)) : ''), ajuda: padrao ? (DICAS[c.id] || '') : atual });
+        const ehSenha = SECRETOS.includes(c.tipo);
+        const f = campo({ rotulo: c.rotulo, nome: c.id, tipo: ehSenha ? 'password' : 'text', max: c.tipo === 'senha' ? 32 : ehSenha || c.tipo === 'pppoe' ? 64 : 40, placeholder: padrao ? (ehSenha ? 'em branco = sem senha no padrão' : 'em branco = não mexer') : (pode ? (ehSenha ? 'manter a atual' : textoValor(c.id, c.valor)) : ''), ajuda: padrao ? (DICAS[c.id] || '') : atual });
         const inp = f.querySelector('input');
         inp.readOnly = !pode;
         if (['remotoPorta'].includes(c.id)) inp.inputMode = 'numeric';
         if (['lanIp', 'lanMascara', 'dhcpInicio', 'dhcpFim'].includes(c.id)) inp.inputMode = 'decimal';
+        if (['pppoeUsuario', 'ntpServidor', 'dnsLan'].includes(c.id)) { inp.autocapitalize = 'off'; inp.spellcheck = false; }
         if (ehSenha) {
           const olho = el(`<button type="button" class="btn ico" title="Mostrar senha">${ic('olho')}</button>`);
           const linha = el('<div class="com-botao"></div>');
@@ -79,7 +89,7 @@
           olho.addEventListener('click', () => { inp.type = inp.type === 'password' ? 'text' : 'password'; });
           inp.autocomplete = 'new-password';
         }
-        if (c.id === 'remotoOrigem' || ehSenha) f.classList.add('inteiro');
+        if (c.id === 'remotoOrigem' || c.tipo === 'senha') f.classList.add('inteiro');
         form.append(f);
       }
       raiz.append(bloco);
@@ -90,7 +100,7 @@
         if (c.tipo === 'booleano') { if (estados[c.id]) v[c.id] = estados[c.id] === 'ligar'; continue; }
         const i = raiz.querySelector(`[name="${c.id}"]`);
         if (!i || i.readOnly) continue;
-        const t = c.tipo === 'senha' ? i.value : i.value.trim();
+        const t = SECRETOS.includes(c.tipo) ? i.value : i.value.trim();
         if (t !== '') v[c.id] = c.tipo === 'porta' ? Number(t) : t;
       }
       return v;
@@ -120,6 +130,10 @@
       if (!(await confirmar({ titulo: 'Mudar o IP da rede local?', texto: `${lote ? 'Em cada roteador, os' : 'Os'} aparelhos do cliente perdem a conexão até renovarem o endereço (ou reiniciarem). Quem abre a tela do roteador pelo IP antigo precisa usar o novo.`, botao: 'Entendi, mudar', perigo: true }))) return null;
       r.confirmarLan = true;
     }
+    if (v.pppoeUsuario || v.pppoeSenha) {
+      if (!(await confirmar({ titulo: 'Mudar o PPPoE?', texto: 'A internet do cliente cai na hora. Com login ou senha errados, o roteador fica sem internet e sem falar com o ACS: só volta com alguém no local. Confira com o cadastro do cliente.', botao: 'Entendi, mudar', perigo: true }))) return null;
+      r.confirmarWan = true;
+    }
     if (v.remotoLigado === true) {
       if (!(await confirmar({ titulo: 'Ligar o acesso remoto?', texto: 'A tela do roteador fica exposta na internet. Use senha forte e, quando o modelo permitir, libere só a origem do provedor.', botao: 'Entendi, ligar', perigo: true }))) return null;
       r.confirmarRemoto = true;
@@ -127,7 +141,7 @@
     return r;
   }
 
-  const listaMudancas = (m) => m.map((x) => (x.campo === 'acessoSenha' ? `${ROTULOS[x.campo]}: nova (não aparece)` : `${ROTULOS[x.campo]}: ${textoValor(x.campo, x.de)} → ${textoValor(x.campo, x.para)}`));
+  const listaMudancas = (m) => m.map((x) => (!('para' in x) ? `${ROTULOS[x.campo]}: nova (não aparece)` : `${ROTULOS[x.campo]}: ${textoValor(x.campo, x.de)} → ${textoValor(x.campo, x.para)}`));
 
   // ------------------------------------------------------------ aba "Configurar" (um roteador)
   function abaConfigurar(corpo, j, { url, pedirCodigo, tratarErro = tratarPadrao, lado = 'central' }) {
@@ -603,5 +617,44 @@
     carregar();
   }
 
-  window.DMK.ConfigRoteador = { abaConfigurar, abaPadroes, secaoMarcas, formulario, janelaCodigo, abrirAtivacao, pedirCodigoProvedor, abaAutenticadorProvedor, abaAutenticadorCentral };
+  // ------------------------------------------------------------ aba "Parâmetros" (Central, só leitura)
+  /** Tudo o que o roteador já informou ao ACS (senhas ocultas), com pesquisa. */
+  function abaParametros(corpo, j, { url, tratarErro = tratarPadrao }) {
+    j.rodape.innerHTML = '';
+    corpo.innerHTML = carregandoHtml('Lendo os parâmetros do roteador…');
+    const LIMITE = 400;
+    async function carregar() {
+      let d;
+      try { d = await api('GET', url); } catch (e) { if (fimDeSessao(e)) return tratarErro(e); return falhaNaTela(corpo, e, carregar); }
+      if (!corpo.isConnected) return;
+      corpo.innerHTML = '';
+      const barra = el(`<div class="cfg-lote-barra"><label class="busca">${ic('pesquisar')}<input type="search" placeholder="Pesquisar caminho ou valor (ex.: WANPPP, SSID, DNS)…" aria-label="Pesquisar parâmetro"></label><label class="marcar"><input type="checkbox"><span>Só os graváveis</span></label></div>`);
+      const resumo = el('<p class="fraco pequeno cfg-lote-resumo"></p>');
+      const tabela = el('<div class="mini-lista mini-cartoes cfg-param-lista"><table><thead><tr><th>Caminho</th><th>Valor</th><th>Gravável</th><th>Lido</th></tr></thead><tbody></tbody></table></div>');
+      corpo.append(el(`<p class="fraco">Tudo o que este roteador já informou ao ACS, para conferir. Senhas e chaves aparecem como "(oculto)". Para mudar, use as abas Configurar e Wi-Fi.</p>`), barra, resumo, tabela);
+      const busca = barra.querySelector('input[type="search"]'), soGrav = barra.querySelector('input[type="checkbox"]');
+      function linhas() {
+        const t = busca.value.trim().toLowerCase();
+        const vis = d.parametros.filter((p) => (!soGrav.checked || p.gravavel) && (!t || p.caminho.toLowerCase().includes(t) || p.valor.toLowerCase().includes(t)));
+        const tb = tabela.querySelector('tbody');
+        tb.innerHTML = '';
+        for (const p of vis.slice(0, LIMITE)) {
+          const tr = el('<tr><td class="mono cfg-param-caminho"></td><td data-rotulo="Valor" class="mono"></td><td data-rotulo="Gravável"></td><td data-rotulo="Lido" class="fraco"></td></tr>');
+          tr.children[0].textContent = p.caminho; tr.children[0].title = p.caminho;
+          tr.children[1].textContent = p.valor === '' ? '—' : p.valor; tr.children[1].title = p.tipo;
+          tr.children[2].textContent = p.gravavel ? 'sim' : 'não';
+          tr.children[3].textContent = p.lidoEm ? haQuanto(p.lidoEm) : '—';
+          tb.append(tr);
+        }
+        if (!vis.length) tb.append(el('<tr><td colspan="4" class="fraco">Nada com essa pesquisa.</td></tr>'));
+        resumo.textContent = `${d.total} parâmetros${d.cortado ? ' (lista cortada)' : ''} · ${vis.length} com o filtro${vis.length > LIMITE ? `; mostrando os ${LIMITE} primeiros: refine a pesquisa` : ''}.`;
+      }
+      busca.addEventListener('input', linhas);
+      soGrav.addEventListener('change', linhas);
+      linhas();
+    }
+    carregar();
+  }
+
+  window.DMK.ConfigRoteador = { abaConfigurar, abaPadroes, secaoMarcas, formulario, abaParametros, janelaCodigo, abrirAtivacao, pedirCodigoProvedor, abaAutenticadorProvedor, abaAutenticadorCentral };
 })();

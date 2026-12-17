@@ -8,7 +8,8 @@
  * (outro TP-Link, outra marca, outra versão, modelo não informado); provedor sem autenticador não muda
  * nada; ativação só pela Central (admin com autenticador; a Central aberta pelo Prisma não gera);
  * código de ativação errado, vencido e gasto; código do autenticador errado, ausente e reusado; bloqueio
- * depois de vários erros; isolamento (roteador, padrão e lote de outro provedor; provedor só da sessão);
+ * depois de vários erros; Central configura tudo (PPPoE com aviso, DNS, hora, Wi-Fi, reinício, parâmetros sem
+ * senha, cliente avulso); isolamento (roteador, padrão e lote de outro provedor; provedor só da sessão);
  * provedor desativado; registro de acessos com quem e por onde; senha nunca em resposta, log ou arquivo.
  */
 const assert = require('node:assert/strict');
@@ -46,6 +47,7 @@ console.log('ok  reconhecimento do Archer C20 v5 sem confundir com outro "IGD"')
 
 // ------------------------------------------------------------------ roteadores fictícios
 const SECRETO = /Password$|AdminPassword$|AdminPwd$/;
+const SENHA_PPP = 'ppp#Cliente-551';
 function montar(id, tag, fab, prod, plano) {
   const doc = { _id: id, _lastInform: new Date().toISOString(), _tags: [tag], _deviceId: { _Manufacturer: fab, _ProductClass: prod, _SerialNumber: id } };
   for (const [k, v] of Object.entries(plano)) {
@@ -59,12 +61,15 @@ function montar(id, tag, fab, prod, plano) {
 const LAN = 'InternetGatewayDevice.LANDevice.1.LANHostConfigManagement';
 const UI = 'InternetGatewayDevice.UserInterface';
 const DI = 'InternetGatewayDevice.DeviceInfo';
+const PPP = 'InternetGatewayDevice.WANDevice.1.WANConnectionDevice.1.WANPPPConnection.1';
 const tp = (id, tag, { modelo = 'Archer C20', hw = 'Archer C20 v5 00000005', fab = 'TP-Link', semModelo = false } = {}) => montar(id, tag, fab, 'IGD', {
   [`${DI}.SoftwareVersion`]: '3.16.0 0.9.1 v6038.0 Build 190617 Rel.36175n', [`${DI}.HardwareVersion`]: hw, ...(semModelo ? {} : { [`${DI}.ModelName`]: modelo }),
   'InternetGatewayDevice.X_TP_UserCfg.AdminName': 'admin', 'InternetGatewayDevice.X_TP_UserCfg.AdminPwd': '',
   [`${UI}.RemoteAccess.Enable`]: false, [`${UI}.RemoteAccess.Port`]: 80, [`${UI}.RemoteAccess.X_TP_StartIP`]: '0.0.0.0', [`${UI}.RemoteAccess.X_TP_EndIP`]: '0.0.0.0',
   [`${LAN}.IPInterface.1.IPInterfaceIPAddress`]: '192.168.0.1', [`${LAN}.IPInterface.1.IPInterfaceSubnetMask`]: '255.255.255.0',
-  [`${LAN}.MinAddress`]: '192.168.0.100', [`${LAN}.MaxAddress`]: '192.168.0.199',
+  [`${LAN}.MinAddress`]: '192.168.0.100', [`${LAN}.MaxAddress`]: '192.168.0.199', [`${LAN}.DNSServers`]: '192.168.0.1',
+  [`${PPP}.Username`]: `cliente.${id.toLowerCase()}`, [`${PPP}.Password`]: '',
+  'InternetGatewayDevice.Time.NTPServer1': 'pool.ntp.org', 'InternetGatewayDevice.Time.LocalTimeZone': '-03:00',
 });
 const ST = 'dmk_127_0_0_1_starnet', EX = 'dmk_127_0_0_1_exemplo';
 const DISP = [
@@ -113,7 +118,7 @@ const nbiFalsa = http.createServer((req, res) => {
 (async () => {
   await new Promise((r) => nbiFalsa.listen(0, '127.0.0.1', r));
   for (const k of Object.keys(process.env)) if (k.startsWith('DMK_ACS_')) delete process.env[k];
-  Object.assign(process.env, { DMK_ACS_NBI: `http://127.0.0.1:${nbiFalsa.address().port}`, DMK_ACS_DADOS: pasta, DMK_ACS_MODO: 'simulacao', DMK_ACS_PROXY: '1', DMK_ACS_ESPERA_LOTE_MS: '400' });
+  Object.assign(process.env, { DMK_ACS_NBI: `http://127.0.0.1:${nbiFalsa.address().port}`, DMK_ACS_DADOS: pasta, DMK_ACS_MODO: 'simulacao', DMK_ACS_PROXY: '1', DMK_ACS_ESPERA_LOTE_MS: '400', DMK_ACS_ENDERECO_AVULSOS: 'http://127.0.0.1:7547' });
   const seg = require('../servidor/lib/seguranca');
   const logs = [];
   const logOriginal = console.log;
@@ -167,7 +172,8 @@ const nbiFalsa = http.createServer((req, res) => {
   assert.equal(r.json.roteador.nomeModelo, 'Archer C20'); assert.equal(r.json.roteador.hardware, 'Archer C20 v5 00000005');
   assert.equal(r.json.mapa.situacao, 'simulador'); assert.equal(r.json.mapa.liberado, true);
   assert.equal(campo(r.json, 'remotoOrigem').valor, '', 'origem 0.0.0.0 = qualquer');
-  assert.deepEqual(r.json.campos.filter((c) => c.mapeado).map((c) => c.id), ['acessoUsuario', 'acessoSenha', 'remotoLigado', 'remotoPorta', 'remotoOrigem', 'lanIp', 'lanMascara', 'dhcpInicio', 'dhcpFim'], 'todos os campos configuráveis');
+  assert.deepEqual(r.json.campos.filter((c) => c.mapeado).map((c) => c.id), ['acessoUsuario', 'acessoSenha', 'remotoLigado', 'remotoPorta', 'remotoOrigem', 'lanIp', 'lanMascara', 'dhcpInicio', 'dhcpFim', 'pppoeUsuario', 'pppoeSenha', 'dnsLan', 'ntpServidor', 'fuso'], 'todos os campos configuráveis');
+  assert.equal(campo(r.json, 'pppoeUsuario').valor, 'cliente.a-1'); assert.equal(campo(r.json, 'fuso').valor, '-03:00'); assert.equal(campo(r.json, 'pppoeSenha').valor, null, 'senha PPPoE nunca volta');
   for (const id of ['C50', 'OUTRA']) {
     r = await st('GET', URL_P(id));
     assert.equal(r.json.mapa, null, `${id}: outro "IGD" fora do mapa`);
@@ -292,6 +298,75 @@ const nbiFalsa = http.createServer((req, res) => {
   assert.equal(valorDe(porId('A-2'), `${UI}.RemoteAccess.Port`), 8443);
   console.log('ok  padrões e lote pelo provedor (isolados; para no modelo fora do mapa)');
 
+  // ------------------------------------------------ 9) Central (administrador geral): ver e configurar tudo
+  {
+    const RT = '/api/central/provedores/starnet/roteadores/A-2';
+    const cfg = (corpo) => adm('POST', `${RT}/config`, corpo);
+    r = await cfg({ valores: { pppoeUsuario: 'cliente.novo' }, previa: true });
+    assert.equal(r.json.confirmar, 'wan', 'mudar o login PPPoE pede o aviso');
+    r = await cfg({ valores: { pppoeSenha: SENHA_PPP }, previa: true });
+    assert.equal(r.json.confirmar, 'wan', 'mudar a senha PPPoE pede o aviso');
+    for (const [k, v] of [['dnsLan', '8.8.8.8,1.1.1.1,9.9.9.9'], ['dnsLan', 'dns.google'], ['fuso', 'Brasília'], ['fuso', '-03:15'], ['ntpServidor', 'ntp br'], ['pppoeUsuario', 'com espaço']]) {
+      r = await cfg({ valores: { [k]: v }, confirmarWan: true, previa: true });
+      assert.equal(r.json.campo, k, `${k}="${v}" recusado`);
+    }
+    antes = sets();
+    r = await cfg({ valores: { dnsLan: '8.8.8.8; 1.1.1.1', ntpServidor: 'A.ST1.NTP.BR', fuso: '-4:00', pppoeSenha: SENHA_PPP }, confirmarWan: true, codigo: '000000' });
+    assert.equal(r.json.campo, 'codigo'); assert.equal(sets(), antes, 'nada enviado sem o código');
+    r = await cfg({ valores: { dnsLan: '8.8.8.8; 1.1.1.1', ntpServidor: 'A.ST1.NTP.BR', fuso: '-4:00', pppoeSenha: SENHA_PPP }, confirmarWan: true, codigo: codAdmin() });
+    assert.equal(r.status, 200, r.json && r.json.erro); assert.equal(r.json.comando.estado, 'confirmada');
+    assert.equal(valorDe(porId('A-2'), `${LAN}.DNSServers`), '8.8.8.8,1.1.1.1');
+    assert.equal(valorDe(porId('A-2'), 'InternetGatewayDevice.Time.NTPServer1'), 'a.st1.ntp.br');
+    assert.equal(valorDe(porId('A-2'), 'InternetGatewayDevice.Time.LocalTimeZone'), '-04:00');
+    assert.equal(campo(r.json, 'pppoeSenha').valor, null);
+    // PPPoE é de cada cliente: fica fora dos padrões
+    r = await adm('POST', '/api/central/provedores/starnet/padroes', { nome: 'Com PPPoE', valores: { pppoeUsuario: 'todos' }, previa: true });
+    assert.equal(r.json.campo, 'pppoeUsuario');
+    r = await adm('POST', '/api/central/provedores/starnet/padroes', { nome: 'DNS e hora', valores: { dnsLan: '1.1.1.1', ntpServidor: 'a.st1.ntp.br', fuso: '-03:00' }, codigo: codAdmin() });
+    assert.equal(r.status, 201, 'DNS e hora entram em padrão');
+    // Wi-Fi, canal e reinício do roteador do provedor pela Central: só com o autenticador do admin
+    assert.equal((await adm('GET', `${RT}/redes`)).status, 200);
+    r = await adm('POST', `${RT}/redes`, { redes: ['InternetGatewayDevice.LANDevice.1.WLANConfiguration.1'], nome: 'NOVA' });
+    assert.equal(r.json.campo, 'codigo', 'Wi-Fi pela Central pede o código');
+    r = await adm('POST', `${RT}/reiniciar`, {});
+    assert.equal(r.json.campo, 'codigo', 'reinício pela Central pede o código');
+    antes = tarefas.filter((t) => t.name === 'reboot').length;
+    r = await adm('POST', `${RT}/reiniciar`, { codigo: codAdmin() });
+    assert.equal(r.status, 200); assert.equal(tarefas.filter((t) => t.name === 'reboot').length, antes + 1);
+    assert.equal((await prisma('POST', `${RT}/reiniciar`, { codigo: codAdmin() })).status, 403, 'Central aberta pelo Prisma só vê');
+    assert.equal((await adm('GET', '/api/central/provedores/exemplo/roteadores/A-2/parametros')).status, 404, 'provedor errado na URL');
+    // Todos os parâmetros, sem senha
+    r = await adm('GET', `${RT}/parametros`);
+    assert.equal(r.status, 200);
+    const par = (c) => r.json.parametros.find((x) => x.caminho === c);
+    assert.equal(par(`${DI}.HardwareVersion`).valor, 'Archer C20 v5 00000005');
+    assert.equal(par('InternetGatewayDevice.X_TP_UserCfg.AdminPwd').oculto, true);
+    assert.equal(par(`${PPP}.Password`).oculto, true);
+    assert.ok(r.json.parametros.filter((x) => x.oculto).every((x) => ['', '(oculto)'].includes(x.valor)), 'senha nunca aparece');
+    assert.equal((await st('GET', `${RT}/parametros`)).status, 401, 'parâmetros: só a Central');
+    assert.equal((await prisma('GET', `${RT}/parametros`)).status, 200, 'Central pelo Prisma vê');
+    // Cliente avulso: Configurar e Parâmetros também pela Central
+    r = await adm('POST', '/api/central/avulsos', { nome: 'Cliente Avulso Teste', usuario: 'avulso.teste' });
+    assert.equal(r.status, 201, r.json && r.json.erro);
+    const cod = r.json.cliente.codigo;
+    DISP.push(tp('AV-1', require('../servidor/lib/scripts-genieacs').chaveDoEndereco(`http://127.0.0.1:7547/c/${cod}`)));
+    const AV = `/api/central/avulsos/${cod}/roteadores/AV-1`;
+    r = await adm('GET', `${AV}/config`);
+    assert.equal(r.status, 200); assert.equal(r.json.mapa.id, 'tplink-archer-c20-v5');
+    r = await adm('POST', `${AV}/config`, { valores: { fuso: '-03:00', ntpServidor: 'b.st1.ntp.br' } });
+    assert.equal(r.json.campo, 'codigo');
+    r = await adm('POST', `${AV}/config`, { valores: { ntpServidor: 'b.st1.ntp.br' }, codigo: codAdmin() });
+    assert.equal(r.json.comando.estado, 'confirmada');
+    assert.equal((await adm('GET', `/api/central/avulsos/${cod}/roteadores/A-1/config`)).status, 404, 'roteador de provedor não serve como avulso');
+    assert.equal((await adm('GET', `${AV}/parametros`)).status, 200);
+    assert.equal((await adm('GET', `/api/central/provedores/starnet/roteadores/AV-1/config`)).status, 404, 'avulso não serve como roteador do provedor');
+    r = await adm('GET', '/api/central/seguranca');
+    const ppp = r.json.registros.find((x) => x.evento === 'config-roteador' && x.roteador === 'A-2' && (x.campos || []).includes('pppoeSenha'));
+    assert.ok(ppp && ppp.mudou.includes('pppoeSenha') && ppp.mudou.some((x) => /^fuso: -03:00 -> -04:00$/.test(x)), 'registro: senha PPPoE só pelo nome');
+    assert.ok(r.json.registros.some((x) => x.evento === 'config-roteador' && x.avulso === cod), 'registro do avulso');
+    console.log('ok  Central vê e configura tudo (PPPoE com aviso, DNS, hora, Wi-Fi, reinício, parâmetros sem senha, avulso)');
+  }
+
   // ------------------------------------------------ 7) bloqueio depois de vários erros
   // Outra sessão, outro IP: o IP de antes já juntou erros de propósito (o bloqueio por IP vem com 10)
   const st2 = await entrarProvedor('starnet', '10.0.1.9');
@@ -321,7 +396,7 @@ const nbiFalsa = http.createServer((req, res) => {
   assert.ok(!('exemplo' in JSON.parse(fs.readFileSync(path.join(pasta, 'autenticadores-provedor.json'), 'utf8'))), 'provedor excluído leva o autenticador junto');
   console.log('ok  desligar pela Central; provedor desativado bloqueado; excluído sem autenticador');
 
-  // ------------------------------------------------ 9) registro de acessos e segredos
+  // ------------------------------------------------ 10) registro de acessos e segredos
   r = await adm('GET', '/api/central/seguranca');
   const regs = r.json.registros;
   const mud = regs.find((x) => x.evento === 'config-roteador' && x.via === 'provedor' && x.roteador === 'A-1' && (x.campos || []).includes('acessoSenha'));
@@ -330,7 +405,7 @@ const nbiFalsa = http.createServer((req, res) => {
   for (const ev of ['provedor-ativacao-gerada', 'provedor-autenticador-ativado', 'provedor-autenticador-errado', 'provedor-autenticador-bloqueado', 'provedor-autenticador-desligado', 'provedor-ativacao-errada', 'config-padrao', 'config-lote']) assert.ok(regs.some((x) => x.evento === ev), `registro: ${ev}`);
   const arquivos = fs.readdirSync(pasta).filter((f) => !f.endsWith('.bin') && f !== 'autenticadores-provedor.json').map((f) => fs.readFileSync(path.join(pasta, f), 'utf8'));
   const tudo = [...respostas, ...logs, ...arquivos].join('\n');
-  for (const s of [SENHA_TELA, SENHA_PADRAO]) assert.ok(!tudo.includes(s), 'senha nunca em resposta, log ou arquivo');
+  for (const s of [SENHA_TELA, SENHA_PADRAO, SENHA_PPP]) assert.ok(!tudo.includes(s), 'senha nunca em resposta, log ou arquivo');
   assert.ok(![...logs, ...arquivos].join('\n').includes(segProv2), 'segredo do autenticador fora de log e de outros arquivos');
   if (process.platform !== 'win32') assert.equal(fs.statSync(path.join(pasta, 'autenticadores-provedor.json')).mode & 0o777, 0o600, 'arquivo do autenticador com permissão 600');
   console.log('ok  registro de acessos (quem, por onde, o quê) e nenhum segredo em resposta, log ou arquivo');

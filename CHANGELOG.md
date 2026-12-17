@@ -6,7 +6,8 @@ Procedimento de cada atualização com mudança de comportamento: `docs/ATUALIZA
 
 ## 1.12.0 — Archer C20 e configurar pelo painel do provedor (17/12/2026) — em validação
 Objetivo: (1) reconhecer o TP-Link Archer C20 v5 real do provedor STARNET e configurá-lo; (2) o painel do provedor
-(entrada pelo DMK Prisma) configurar roteadores como a Central, sem perder a segurança. Procedimento:
+(entrada pelo DMK Prisma) configurar roteadores como a Central, sem perder a segurança; (3) a Central (administrador
+geral) ver e configurar tudo dos roteadores de todos os provedores e dos clientes avulsos. Procedimento:
 `docs/ATUALIZACAO-1.12.0.md`. Relatório por marca: `docs/MARCAS-CONFIGURACAO.md`. PR: #12.
 
 **TP-Link Archer C20 v5 no mapa de marcas** (situação: testada no simulador)
@@ -18,6 +19,24 @@ Objetivo: (1) reconhecer o TP-Link Archer C20 v5 real do provedor STARNET e conf
 - Os nomes de fabricante X_TP_* (usuário/senha da tela e origem) são hipótese: não há documentação pública.
   Acesso remoto e rede local usam os caminhos TR-098 padrão.
 - A ficha Configurar mostra o nome do modelo e o hardware, não só o ProductClass.
+
+**Campos novos na aba Configurar** (Central e painel do provedor, onde o modelo tem)
+- Internet: login e senha PPPoE. Antes de mudar aparece um aviso forte: com login ou senha errados o cliente fica
+  sem internet e o roteador sem falar com o ACS. A senha PPPoE nunca é mostrada nem vai para o registro.
+- DNS entregue aos aparelhos (um ou dois IPs), servidor de hora (NTP) e fuso (ex.: -03:00; só TR-098, porque o
+  TR-181 usa outro formato).
+- PPPoE é de cada cliente e não entra em padrão; DNS e hora entram.
+- Mapa ampliado: W4-300F (PPPoE na WANConnectionDevice.2), EG8145V5, H199A, EX-AX3000, EX-BE9000, EC220-G5 e
+  Archer C20 v5.
+
+**Central (administrador geral): ver e configurar tudo**
+- Ficha do roteador de provedor: abas Wi-Fi (redes uma a uma), Canal, Aparelhos, Internet, Equipamento, Rede local,
+  Configurar e **Parâmetros**, e o botão Reiniciar.
+- **Parâmetros**: tudo o que o roteador já informou ao ACS, com pesquisa e filtro "só os graváveis". Senhas, chaves
+  e segredos aparecem como "(oculto)".
+- Cliente avulso: abas **Configurar** e **Parâmetros** também.
+- Mudança pela Central (Wi-Fi, canal, reinício e Configurar) pede o código do autenticador do admin e vai para o
+  registro com "via central". A Central aberta pelo Prisma (sem autenticador) só vê.
 
 **Painel do provedor: Configurar, Padrões e lote**
 - Ficha do roteador → aba **Configurar** (a mesma da Central).
@@ -47,15 +66,20 @@ Objetivo: (1) reconhecer o TP-Link Archer C20 v5 real do provedor STARNET e conf
 **Laboratório**
 - Perfis novos: TP-Link Archer C20 v5 (identificação igual à do aparelho real; serial, login e IPs fictícios) e
   uma isca TP-Link Archer C50 também "IGD", que precisa ficar fora do mapa.
-- `testar-marcas.js` também testa o painel do provedor (ativação, autenticador, isolamento, registro) e mostra no
-  relatório como cada modelo é reconhecido.
+- `testar-marcas.js` também testa o painel do provedor (ativação, autenticador, isolamento, registro), DNS, hora,
+  senha PPPoE e o aviso do login PPPoE, os parâmetros e o Wi-Fi pela Central, e mostra como cada modelo é reconhecido.
+- Perfis com servidor de hora, fuso e DNS da rede local.
 
 **Verificado**: todos os `testes/teste-*.js` (novo: `teste-config-provedor.js` — reconhecimento do Archer C20 sem
 confundir com outro "IGD", provedor sem autenticador não muda, ativação só pela Central, código errado, reusado e
-bloqueio, isolamento, provedor desativado, registro, segredos fora das respostas e dos arquivos); laboratório com
+bloqueio, isolamento, provedor desativado, Central configurando PPPoE (com aviso), DNS, hora, Wi-Fi e reinício,
+parâmetros sem senha, cliente avulso, registro, segredos fora das respostas e dos arquivos); laboratório com
 GenieACS real; telas em PC e celular, claro e escuro.
 **Pendente**: testar no Archer C20 real, um por vez e com o "sim" do usuário (confirmar os nomes X_TP_*; depois
-marcar "Testada em roteador real"); ativar o autenticador do STARNET pela Central quando a versão estiver no ar.
+marcar "Testada em roteador real"); ativar o autenticador do STARNET pela Central quando a versão estiver no ar;
+conferir no real os caminhos de PPPoE, DNS e hora de cada modelo (no simulador são os TR-098/TR-181 padrão).
+Os clientes avulsos continuam mudando Wi-Fi e canal pela Central sem código a cada mudança (como antes).
+
 
 ## 1.11.0 — configurar o roteador pelo painel (17/12/2026) — em validação
 Objetivo: mudar a configuração do roteador pela Central, um por vez ou em lote, com segurança. Procedimento:

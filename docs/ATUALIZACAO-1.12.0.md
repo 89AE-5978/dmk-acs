@@ -1,7 +1,10 @@
 # DMK ACS 1.12.0: Archer C20 e configurar pelo painel do provedor
 
-**O que entra:** TP-Link Archer C20 v5 no mapa de marcas; no painel do provedor, aba **Configurar** na ficha do
-roteador e botão **Configuração** (Padrões e Autenticador); na Central, aba **Autenticador** na ficha do provedor.
+**O que entra:** TP-Link Archer C20 v5 no mapa de marcas; campos novos em Configurar (PPPoE, DNS, servidor de hora
+e fuso); na Central, a ficha do roteador de provedor com Wi-Fi, Canal, Aparelhos, Configurar, **Parâmetros** (tudo o
+que o roteador informou, sem senhas) e Reiniciar, Configurar e Parâmetros também nos clientes avulsos, e a aba
+**Autenticador** na ficha do provedor; no painel do provedor, aba **Configurar** na ficha do roteador e botão
+**Configuração** (Padrões e Autenticador).
 Detalhes e o porquê da segurança em `CHANGELOG.md`.
 
 **O que a atualização NÃO faz:** não envia nada a roteador sozinha e não libera nenhum provedor. Até a DMK gerar o
@@ -38,9 +41,16 @@ bash /opt/dmk-acs/codigo-fonte/vps/atualizar.sh
 4. Mude um campo só (ex.: faixa do DHCP), confirme e espere "Confirmada". Confira na tela do roteador.
 5. Deu certo: Central → **Marcas** → Archer C20 v5 → **Testada em roteador real**.
 
+## Cuidados com o PPPoE
+
+- Login ou senha PPPoE errados deixam o cliente sem internet e o roteador sem falar com o ACS: só volta com alguém
+  no local. Confira com o cadastro do cliente antes. O painel mostra esse aviso e só segue com a confirmação.
+- PPPoE não entra em padrão (cada cliente tem o seu).
+
 ## Conferir depois
 
-1. Central: o topo mostra `v1.12.0`; a ficha do provedor tem a aba **Autenticador**.
+1. Central: o topo mostra `v1.12.0`; a ficha do provedor tem a aba **Autenticador**; a ficha de um roteador de
+   provedor tem as abas Wi-Fi, Configurar e Parâmetros.
 2. Painel do provedor: o botão **Configuração** aparece; a ficha do roteador tem a aba **Configurar**.
 3. Sem ativar, uma mudança pelo provedor pede a ativação e nada é enviado.
 

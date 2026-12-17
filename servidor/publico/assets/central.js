@@ -136,12 +136,33 @@
   }
 
   // Inventário do roteador (somente leitura), com os dados de gerência que só o administrador vê.
-  // Roteador de provedor: mais a aba Configurar (acesso à tela, acesso remoto, rede local).
+  // Roteador de provedor (1.12.0): tudo pela Central — Wi-Fi, canal, aparelhos, Configurar (acesso à tela,
+  // acesso remoto, rede local, PPPoE, DNS e hora), todos os parâmetros e reinício. Mudança pede o autenticador.
   function abrirInventario(r, p = null, aba = 'inv-internet') {
     if (!r) return;
-    const inv = DMK.inventario.criar({ url: `../api/central/roteadores/${encodeURIComponent(r.id)}/inventario`, rodape: () => k.rodape, tratarErro });
+    const base = p ? `../api/central/provedores/${p.id}/roteadores/${encodeURIComponent(r.id)}` : '';
+    const inv = DMK.inventario.criar({ url: `../api/central/roteadores/${encodeURIComponent(r.id)}/inventario`, rodape: () => k.rodape, tratarErro, botoes: () => (p ? [botaoReiniciar()] : []) });
     const abas = [...inv.abas];
-    if (p) abas.push({ id: 'configurar', rotulo: 'Configurar', icone: 'chip', desenhar: (corpo) => DMK.ConfigRoteador.abaConfigurar(corpo, k, { url: `../api/central/provedores/${p.id}/roteadores/${encodeURIComponent(r.id)}/config`, pedirCodigo, tratarErro }) });
+    if (p) {
+      abas.unshift(
+        { id: 'wifi', rotulo: 'Wi-Fi', icone: 'wifi', desenhar: (corpo) => DMK.EditorRedes.desenhar(corpo, { j: k, r, url: `${base}/redes`, aba: 'wifi', botoesRodape: () => [botaoReiniciar()], pedirCodigo, tratarErro }) },
+        { id: 'canal', rotulo: 'Canal', icone: 'canal', desenhar: (corpo) => DMK.desenharCanal(corpo, k.rodape, r, `${base}/canal`, null, pedirCodigo) },
+        { id: 'aparelhos', rotulo: 'Aparelhos', icone: 'aparelho', desenhar: (corpo) => DMK.desenharAparelhos(corpo, k.rodape, `${base}/aparelhos`) },
+      );
+      abas.push(
+        { id: 'configurar', rotulo: 'Configurar', icone: 'chip', desenhar: (corpo) => DMK.ConfigRoteador.abaConfigurar(corpo, k, { url: `${base}/config`, pedirCodigo, tratarErro }) },
+        { id: 'parametros', rotulo: 'Parâmetros', icone: 'pesquisar', desenhar: (corpo) => DMK.ConfigRoteador.abaParametros(corpo, k, { url: `${base}/parametros`, tratarErro }) },
+      );
+    }
+    function botaoReiniciar() {
+      const b = el(`<button type="button" class="btn perigo">${ic('reiniciar')}<span>Reiniciar</span></button>`);
+      b.addEventListener('click', () => pedirCodigo('Reiniciar o roteador?', `A internet de ${r.cliente || 'este cliente'} cai por cerca de 1 a 2 minutos.`, 'Reiniciar agora', async (codigo, c) => {
+        const { situacao } = await api('POST', `${base}/reiniciar`, { codigo });
+        c.fechar();
+        avisar(situacao === 'aplicado' ? 'Reinício enviado' : 'Na fila do roteador', situacao === 'aplicado' ? 'O roteador está reiniciando.' : 'Ele reinicia no próximo contato (até 5 minutos).');
+      }));
+      return b;
+    }
     const k = abrirJanela({ tamanho: 'ficha', icone: 'roteador', titulo: r.cliente || r.pppoe || r.serial, sub: `${r.fabricante || ''} ${r.modelo || ''} · ${r.online ? 'online' : 'offline'}`, abas, rodape: ' ' });
     k.irPara(aba);
   }
@@ -258,6 +279,8 @@
         { id: 'redes', rotulo: 'Redes Wi-Fi', icone: 'wifi', desenhar: (corpo) => comRoteador(corpo, (r) => redesWifi(corpo, r)) },
         { id: 'canal', rotulo: 'Canal', icone: 'canal', desenhar: (corpo) => comRoteador(corpo, (r) => DMK.desenharCanal(corpo, j.rodape, r, `${urlRot(r)}/canal`, carregar)) },
         { id: 'aparelhos', rotulo: 'Aparelhos', icone: 'aparelho', desenhar: (corpo) => comRoteador(corpo, (r) => DMK.desenharAparelhos(corpo, j.rodape, `${urlRot(r)}/aparelhos`)) },
+        { id: 'configurar', rotulo: 'Configurar', icone: 'chip', desenhar: (corpo) => comRoteador(corpo, (r) => DMK.ConfigRoteador.abaConfigurar(corpo, j, { url: `${urlRot(r)}/config`, pedirCodigo, tratarErro })) },
+        { id: 'parametros', rotulo: 'Parâmetros', icone: 'pesquisar', desenhar: (corpo) => comRoteador(corpo, (r) => DMK.ConfigRoteador.abaParametros(corpo, j, { url: `${urlRot(r)}/parametros`, tratarErro })) },
         { id: 'dados', rotulo: 'Dados', icone: 'usuario', desenhar: dados },
         { id: 'conexao', rotulo: 'Como conectar', icone: 'link', desenhar: (corpo) => { j.rodape.innerHTML = ''; corpo.append(blocoConexao(c.enderecoAcs)); } },
         { id: 'acesso', rotulo: 'Acesso ao app', icone: 'cadeado', desenhar: acesso },

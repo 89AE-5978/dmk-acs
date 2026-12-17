@@ -129,7 +129,16 @@ function novaRede(ip) {
       if (c.remotoOrigem.gravavel) v.remotoOrigem = '200.10.20.0/24';
       if (c.lanIp.gravavel && c.lanIp.valor) Object.assign(v, novaRede(c.lanIp.valor));
       if (!c.lanMascara.gravavel) delete v.lanMascara;
-      const flags = { confirmarLan: true, confirmarRemoto: true };
+      // 1.12.0: DNS entregue aos aparelhos, hora e senha PPPoE (o login PPPoE fica: é o vínculo do cliente)
+      if (c.dnsLan.gravavel) v.dnsLan = c.dnsLan.valor === '8.8.8.8,1.1.1.1' ? '1.1.1.1,8.8.4.4' : '8.8.8.8,1.1.1.1';
+      if (c.ntpServidor.gravavel) v.ntpServidor = c.ntpServidor.valor === 'a.st1.ntp.br' ? 'b.st1.ntp.br' : 'a.st1.ntp.br';
+      if (c.fuso.gravavel) v.fuso = c.fuso.valor === '-04:00' ? '-03:00' : '-04:00';
+      if (c.pppoeSenha.gravavel) v.pppoeSenha = `ppp-${crypto.randomBytes(4).toString('hex')}`;
+      if (c.pppoeUsuario.gravavel) {
+        const x = await pedir('POST', URL_R(prov, r.id), { valores: { pppoeUsuario: `${c.pppoeUsuario.valor}.novo` }, previa: true });
+        passo(x.status === 400 && x.json.confirmar === 'wan', `mudar o login PPPoE pede o aviso antes: ${x.json && x.json.erro}`);
+      }
+      const flags = { confirmarLan: true, confirmarRemoto: true, confirmarWan: true };
       const pv = await pedir('POST', URL_R(prov, r.id), { valores: v, ...flags, previa: true });
       passo(pv.status === 200, `prévia: ${pv.status === 200 ? pv.json.previa.map((x) => x.campo).join(', ') : pv.json && pv.json.erro}`);
       if (pv.status !== 200) continue;
@@ -138,10 +147,10 @@ function novaRede(ip) {
       passo(ap.status === 200 && cmd.estado === 'confirmada', `aplicar ${Object.keys(v).join(', ')}: ${cmd ? `${cmd.rotulo}${cmd.mensagem ? ` (${cmd.mensagem})` : ''}` : ap.json && ap.json.erro}`);
       if (ap.status === 200) {
         const depois = Object.fromEntries(ap.json.campos.map((x) => [x.id, x.valor]));
-        const conferir = Object.entries(v).filter(([k]) => k !== 'acessoSenha');
+        const conferir = Object.entries(v).filter(([k]) => !['acessoSenha', 'pppoeSenha'].includes(k));
         const errados = conferir.filter(([k, x]) => depois[k] !== (k === 'remotoOrigem' ? '200.10.20.0-200.10.20.255' : x));
         passo(!errados.length, errados.length ? `leitura depois não confere: ${errados.map(([k]) => `${k}=${depois[k]}`).join(', ')}` : 'leitura depois confere com o pedido (a senha não volta na leitura, como manda o TR-069)');
-        passo(!JSON.stringify(ap.json).includes(v.acessoSenha || '###'), 'senha não aparece na resposta do painel');
+        passo(!JSON.stringify(ap.json).includes(v.acessoSenha || '###') && !JSON.stringify(ap.json).includes(v.pppoeSenha || '###'), 'senhas (tela e PPPoE) não aparecem na resposta do painel');
       }
       // Desligar o acesso remoto de novo (com a senha forte já gravada, não pede senha outra vez)
       if (v.remotoLigado) {
@@ -228,6 +237,18 @@ function novaRede(ip) {
       ok(ap.status === 200 && cmd.estado === 'confirmada', `provedor aplicou usuário da tela e porta remota no Archer C20: ${cmd ? `${cmd.rotulo} por ${cmd.por}` : ap.json && ap.json.erro}`);
       const reg = (await pedir('GET', '/api/central/seguranca')).json.registros.find((x) => x.evento === 'config-roteador' && x.via === 'provedor' && x.roteador === archer.id);
       ok(reg && /provedor starnet/.test(reg.por), `registro de acessos: ${reg ? `${reg.por}, ${reg.mudou.join('; ')}` : 'não achou'}`);
+      // Central (administrador geral): vê todos os parâmetros e muda o Wi-Fi só com o autenticador
+      const RT = `/api/central/provedores/starnet/roteadores/${encodeURIComponent(archer.id)}`;
+      const pr = await pedir('GET', `${RT}/parametros`);
+      const ocultos = pr.json ? pr.json.parametros.filter((x) => x.oculto) : [];
+      ok(pr.status === 200 && pr.json.total > 40 && ocultos.length && ocultos.every((x) => ['', '(oculto)'].includes(x.valor)), `Central lê todos os parâmetros do Archer C20: ${pr.json ? `${pr.json.total} parâmetros, ${ocultos.length} senhas/chaves ocultas` : pr.status}`);
+      const rd = (await pedir('GET', `${RT}/redes`)).json;
+      const rede = rd && rd.redes && rd.redes[0];
+      const w0 = await pedir('POST', `${RT}/redes`, { redes: [rede.caminho], nome: 'LUCAS_CENTRAL' });
+      ok(w0.status === 400 && w0.json.campo === 'codigo', 'Wi-Fi pela Central sem código do autenticador: recusado');
+      const w1 = await pedir('POST', `${RT}/redes`, { redes: [rede.caminho], nome: 'LUCAS_CENTRAL', codigo: await codigo() });
+      ok(w1.status === 200 && ['confirmada', 'enviada'].includes(w1.json.comando.estado), `Wi-Fi pela Central com o autenticador: ${w1.json && w1.json.comando ? w1.json.comando.rotulo : w1.json && w1.json.erro}`);
+      await pedir('POST', `${RT}/redes`, { redes: [rede.caminho], nome: rede.nome, codigo: await codigo() });
     }
   }
   for (const [o, t] of provedor) console.log(`${o ? 'ok ' : 'FALHA'} provedor: ${t}`);

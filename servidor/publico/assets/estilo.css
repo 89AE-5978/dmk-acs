@@ -846,6 +846,11 @@ html[data-theme="dark"] a.btn.primario { color: #062018; }
 .cfg-lote-lista input[type="checkbox"] { width: 18px; height: 18px; accent-color: var(--marca); cursor: pointer; }
 .cfg-lote-resumo { margin: 0; }
 .cfg-lote-itens { margin-top: 4px; }
+.cfg-lote-barra > .marcar { flex: none; white-space: nowrap; }
+/* Parâmetros do roteador (1.12.0): caminhos longos quebram em vez de cortar */
+.cfg-param-lista td { white-space: normal; overflow-wrap: anywhere; height: auto; padding-top: 6px; padding-bottom: 6px; vertical-align: top; }
+.cfg-param-lista td.cfg-param-caminho { min-width: 260px; font-size: 12.5px; }
+.cfg-param-lista td:nth-child(3), .cfg-param-lista td:nth-child(4) { white-space: nowrap; width: 1%; }
 .cfg-marcas .mini-lista { margin-top: 10px; }
 .cfg-marcas td.cfg-campos { max-width: 320px; white-space: normal; overflow: visible; text-overflow: clip; }
 .cfg-marcas .celula-dupla small { white-space: normal; overflow: visible; text-overflow: clip; }

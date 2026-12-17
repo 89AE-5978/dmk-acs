@@ -507,7 +507,8 @@ const RES_ROTEADOR = {
  * Aba/janela "Canal": um seletor por faixa (2,4 e 5 GHz), Automático recomendado.
  * r: roteador da tela (canal24/canal5 = { auto, canal, possiveis } ou null); url: POST do canal.
  */
-function desenharCanal(corpo, rodape, r, url, aoSalvar) {
+/** pedirCodigo (opcional, Central 1.12.0): pede o código do autenticador antes de mudar o canal. */
+function desenharCanal(corpo, rodape, r, url, aoSalvar, pedirCodigo = null) {
   corpo.innerHTML = '';
   rodape.innerHTML = '';
   const faixas = [['24', '2,4 GHz', r.canal24], ['5', '5 GHz', r.canal5]].filter(([, , c]) => c);
@@ -532,6 +533,16 @@ function desenharCanal(corpo, rodape, r, url, aoSalvar) {
   ok.addEventListener('click', async () => {
     const mudou = faixas.filter(([f, , c]) => escolhas[f] !== (c.auto ? 'auto' : String(c.canal || 'auto')));
     if (!mudou.length) return avisar('Nada mudou', 'Escolha outro canal para aplicar.', 'aviso');
+    if (pedirCodigo && mudou.length > 1) return avisar('Uma faixa por vez', 'Cada mudança pede um código do autenticador: aplique 2,4 GHz e 5 GHz separados.', 'aviso');
+    if (pedirCodigo) return pedirCodigo('Confirmar o canal', `Wi-Fi ${mudou[0][1]}: ${escolhas[mudou[0][0]] === 'auto' ? 'automático' : `canal ${escolhas[mudou[0][0]]}`}. Os aparelhos podem desconectar por alguns segundos.`, 'Aplicar', async (codigo, k) => {
+      const [f] = mudou[0];
+      const x = await api('POST', url, { faixa: f, canal: escolhas[f], codigo });
+      k.fechar();
+      const c = f === '5' ? r.canal5 : r.canal24;
+      c.auto = escolhas[f] === 'auto'; if (!c.auto) c.canal = Number(escolhas[f]);
+      avisar(...RES_ROTEADOR[x.situacao]);
+      aoSalvar?.();
+    });
     botaoCarregando(ok, true);
     try {
       let situacao = 'aplicado';

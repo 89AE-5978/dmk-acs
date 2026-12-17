@@ -23,6 +23,11 @@
 
 const LAN98 = 'InternetGatewayDevice.LANDevice.1.LANHostConfigManagement';
 const UI98 = 'InternetGatewayDevice.UserInterface';
+/** Internet (PPPoE), DNS entregue aos aparelhos (DHCP) e hora (NTP e fuso), TR-098 padrão. */
+const ppp98 = (wcd = 1) => ({ pppoeUsuario: `InternetGatewayDevice.WANDevice.1.WANConnectionDevice.${wcd}.WANPPPConnection.1.Username`, pppoeSenha: `InternetGatewayDevice.WANDevice.1.WANConnectionDevice.${wcd}.WANPPPConnection.1.Password` });
+const dnsHora98 = { dnsLan: `${'InternetGatewayDevice.LANDevice.1.LANHostConfigManagement'}.DNSServers`, ntpServidor: 'InternetGatewayDevice.Time.NTPServer1', fuso: 'InternetGatewayDevice.Time.LocalTimeZone' };
+const ppp181 = { pppoeUsuario: 'Device.PPP.Interface.1.Username', pppoeSenha: 'Device.PPP.Interface.1.Password' };
+const dnsHora181 = (pool = 1) => ({ dnsLan: `Device.DHCPv4.Server.Pool.${pool}.DNSServers`, ntpServidor: 'Device.Time.NTPServer1' });
 const lan98 = {
   lanIp: `${LAN98}.IPInterface.1.IPInterfaceIPAddress`,
   lanMascara: `${LAN98}.IPInterface.1.IPInterfaceSubnetMask`,
@@ -44,8 +49,9 @@ const MAPA = [
     id: 'intelbras-w4-300f', marca: 'Intelbras', modelo: 'W4-300F', dados: 'TR-098',
     fabricante: /intelbras/i, produto: /^W4-300F$/i,
     situacao: 'simulador',
-    caminhos: { ...remoto98, ...lan98 },
+    caminhos: { ...remoto98, ...lan98, ...ppp98(2), ...dnsHora98 },
     notas: [
+      'PPPoE na WANConnectionDevice.2 (a 1 é a conexão de gerência do firmware).',
       'Usuário e senha da tela do roteador: o firmware 1.33.19 não mostrou o campo pelo TR-069 no levantamento; fica fora até achar o caminho no equipamento real.',
       'Sem o campo de senha, o painel não liga o acesso remoto (só desliga).',
     ],
@@ -58,7 +64,7 @@ const MAPA = [
       acessoUsuario: `${UI98}.X_HW_WebUserInfo.2.UserName`,
       acessoSenha: `${UI98}.X_HW_WebUserInfo.2.Password`,
       remotoLigado: 'InternetGatewayDevice.X_HW_Security.AclServices.HTTPWanEnable',
-      ...lan98,
+      ...lan98, ...ppp98(1), ...dnsHora98,
     },
     notas: [
       'Usuário de tela: instância 2 do X_HW_WebUserInfo (a 1 costuma ser a conta do provedor). Confirmar no real.',
@@ -77,7 +83,7 @@ const MAPA = [
         inicio: 'InternetGatewayDevice.Firewall.X_ZTE-COM_ServiceControl.IPV4ServiceControl.1.MinSrcIp',
         fim: 'InternetGatewayDevice.Firewall.X_ZTE-COM_ServiceControl.IPV4ServiceControl.1.MaxSrcIp',
       },
-      ...lan98,
+      ...lan98, ...ppp98(1), ...dnsHora98,
     },
     notas: [
       'Origem liberada pela regra 1 do X_ZTE-COM_ServiceControl (faixa de IP de/até). Vazio = qualquer origem.',
@@ -88,15 +94,15 @@ const MAPA = [
     id: 'exemplo-ex-ax3000', marca: 'Exemplo Networks', modelo: 'EX-AX3000', dados: 'TR-181',
     fabricante: /exemplo/i, produto: /^EX-AX3000$/i,
     situacao: 'simulador',
-    caminhos: { ...usuario181, ...remoto181, ...lan181(1) },
+    caminhos: { ...usuario181, ...remoto181, ...lan181(1), ...ppp181, ...dnsHora181(1) },
     notas: ['TR-181 padrão: Device.Users, Device.UserInterface.RemoteAccess; rede local no IP.Interface.1.'],
   },
   {
     id: 'exemplo-ex-be9000', marca: 'Exemplo Networks', modelo: 'EX-BE9000', dados: 'TR-181',
     fabricante: /exemplo/i, produto: /^EX-BE9000$/i,
     situacao: 'simulador',
-    caminhos: { ...usuario181, ...remoto181, ...lan181(2) },
-    notas: ['TR-181 com WAN no IP.Interface.1: a rede local é o IP.Interface.2 (o número muda por modelo).'],
+    caminhos: { ...usuario181, ...remoto181, ...lan181(2), ...ppp181, ...dnsHora181(1) },
+    notas: ['TR-181 com WAN no IP.Interface.1: a rede local é o IP.Interface.2 (o número muda por modelo).', 'Fuso fora do mapa: no TR-181 o LocalTimeZone é no formato POSIX (ex.: <-03>3), diferente do TR-098.'],
   },
   {
     // Archer C20 v5 real (ficha do provedor STARNET): ProductClass "IGD" é genérico (outros TP-Link e outras
@@ -112,20 +118,20 @@ const MAPA = [
         inicio: `${UI98}.RemoteAccess.X_TP_StartIP`,
         fim: `${UI98}.RemoteAccess.X_TP_EndIP`,
       },
-      ...lan98,
+      ...lan98, ...ppp98(1), ...dnsHora98,
     },
     notas: [
       'Reconhecido por fabricante TP-Link + ProductClass IGD + modelo "Archer C20" + hardware "Archer C20 v5". Outro "IGD" (outro modelo, outra versão ou sem modelo informado) fica fora do mapa.',
       'Dados do aparelho real: firmware 3.16.0 0.9.1 v6038.0 Build 190617 Rel.36175n, OUI CC32E5, PPPoE, IP de internet em CGNAT (100.64.x).',
       'Usuário e senha da tela pelo X_TP_UserCfg e origem liberada pelo X_TP_StartIP/EndIP: hipóteses de nome (não há documentação pública). Use "Ler do roteador" no real: campo que ele não tiver aparece como não informado e não é enviado.',
-      'Acesso remoto e rede local pelos caminhos TR-098 padrão (UserInterface.RemoteAccess e LANHostConfigManagement).',
+      'Acesso remoto, rede local, PPPoE (WANConnectionDevice.1), DNS e hora pelos caminhos TR-098 padrão.',
     ],
   },
   {
     id: 'tplink-ec220-g5', marca: 'TP-Link', modelo: 'EC220-G5', dados: 'TR-098',
     fabricante: /tp-?link/i, produto: /^EC220/i,
     situacao: 'nao-testada',
-    caminhos: { ...remoto98, ...lan98 },
+    caminhos: { ...remoto98, ...lan98, ...ppp98(1), ...dnsHora98 },
     notas: ['Caminhos TR-098 padrão, ainda sem teste. Alteração bloqueada até testar no laboratório.'],
   },
 ];
