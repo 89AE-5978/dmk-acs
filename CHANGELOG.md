@@ -4,6 +4,14 @@ A versão em uso fica em `VERSION`. O atualizador da VPS (`vps/atualizar.sh`) co
 testa a nova (`testes/teste-*.js`) antes de trocar e recusa versão mais antiga sem `--voltar`.
 Procedimento de cada atualização com mudança de comportamento: `docs/ATUALIZACAO-<versão>.md`.
 
+## 1.14.0 — Roteador avisa a cada 60 s e sincronização pelo DMK Prisma (20/12/2026)
+
+Procedimento: `docs/ATUALIZACAO-1.14.0.md`.
+
+- **Aviso mais frequente:** o roteador avisa o ACS a cada 60 s (antes 300 s), para aparecer e responder mais rápido. A provision `inform` da 1.13.0 é trocada sozinha; a editada à mão fica como está.
+- **Sincronizar agora (integração):** `POST /api/integracao/provedores/<provedor>/roteadores/<id>/atualizar` chama o roteador do provedor e relê os dados, inclusive de roteador sem cliente. Roteador de outro provedor: 404. O registro fica como `integracao-sincronizar`.
+- **Testes:** `teste-servidor` cobre a rota (sem cliente: 200, de outro provedor: 404).
+
 ## 1.13.0 — Configuração completa de 5 roteadores e até 5 roteadores por cliente avulso (17/12/2026) — em validação
 Objetivo: (1) cada um dos roteadores pedidos (Intelbras W4-300F e W6-1500, ZTE H199A e F6600P, TP-Link Archer C20 v5)
 com tudo o que ele suporta e o painel sabe configurar; (2) cada cliente avulso com direito a 1 até 5 roteadores.

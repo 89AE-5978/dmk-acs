@@ -395,7 +395,7 @@ const username = declare("DeviceID.ID", {value: 1}).value[0]
 // Password will be fixed for a given device because Math.random() is seeded with device ID by default.
 const password = Math.trunc(Math.random() * Number.MAX_SAFE_INTEGER).toString(36);
 
-const informInterval = 300;
+const informInterval = 60;
 
 // Refresh values daily
 const daily = Date.now(86400000);
@@ -452,6 +452,8 @@ declare("Device.ManagementServer.PeriodicInformEnable", {value: daily}, {value: 
 declare("Device.ManagementServer.PeriodicInformInterval", {value: daily}, {value: informInterval});
 declare("Device.ManagementServer.PeriodicInformTime", {value: daily}, {value: informTime});`],
 };
+// A "inform" do DMK até a 1.13.0 (aviso a cada 300 s) também é trocada: o roteador passa a avisar a cada 60 s.
+BASE_ANTIGAS.inform.push(BASE.provisions.inform.replace('const informInterval = 60;', 'const informInterval = 300;'));
 /** Compara scripts ignorando espaços e quebras de linha (o GenieACS pode guardar com \r\n). */
 const mesmoScript = (a, b) => String(a || '').replace(/\s+/g, '') === String(b || '').replace(/\s+/g, '');
 
