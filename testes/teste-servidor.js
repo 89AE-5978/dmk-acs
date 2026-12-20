@@ -299,6 +299,10 @@ const nbiFalsa = http.createServer((req, res) => {
   assert.equal(r.status, 200); assert.ok(Array.isArray(r.json.aparelhos));
   r = await prisma('POST', '/api/integracao/reiniciar', { provedor: 'exemplo', pppoe: 'exemplo.ana' }, B);
   assert.equal(r.status, 200); assert.equal(tarefas.at(-1).name, 'reboot');
+  r = await prisma('POST', '/api/integracao/provedores/exemplo/roteadores/B-2/atualizar', null, B);
+  assert.equal(r.status, 200, 'sincronizar roteador sem cliente'); assert.equal(tarefas.at(-1).name, 'getParameterValues');
+  r = await prisma('POST', '/api/integracao/provedores/exemplo/roteadores/A-1/atualizar', null, B);
+  assert.equal(r.status, 404, 'roteador de outro provedor não é sincronizado');
 
   // 8c) Vínculo pelo login PPPoE, MAC ou IP, que fica FIXO no cliente
   const get = (q) => prisma('GET', '/api/integracao/roteador?' + new URLSearchParams({ provedor: 'exemplo', ...q }), null, B);

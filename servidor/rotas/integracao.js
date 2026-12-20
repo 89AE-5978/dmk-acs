@@ -7,7 +7,7 @@
 module.exports = function rotasIntegracao(ctx) {
   const { rota, enviar, lerCorpo, banco, sessoes, CFG, VERSAO, Erro400, definirCookie, chaveProvedor, nbi, validarWifi, trocarWifi, reiniciar, guarda, log,
     contas, estadoAcs, PROJECAO, paraTela, comPrincipais, lerClientes, gravarClientes, validarCanal, trocarCanal, lerAparelhos,
-    lerVinculos, gravarVinculos, macNormal, valor } = ctx;
+    lerVinculos, gravarVinculos, macNormal, valor, roteadorDaChave, lerAgora } = ctx;
 
   rota('GET', '/entrar', async (req, res, m, url) => {
     const d = sessoes.lerTicket(url.searchParams.get('ticket'));
@@ -275,6 +275,16 @@ module.exports = function rotasIntegracao(ctx) {
     const doc = await roteadorDoCliente(p, d);
     guarda.registrar('integracao-reiniciar', { provedor: p.id, roteador: doc._id });
     enviar(res, 200, { situacao: await reiniciar(doc._id) });
+  });
+  // Sincronizar agora (DMK Prisma): chama o roteador do provedor (connection request) e relê os dados.
+  // Vale também para roteador sem cliente. Sem resposta: 'na-fila' e ele sincroniza no próximo aviso.
+  rota('POST', `/api/integracao/provedores/${ID_PROVEDOR}/roteadores/([^/]+)/atualizar`, async (req, res, m) => {
+    exigirIntegracao(req);
+    const p = provedorAtivoDe({ provedor: m[1] });
+    const id = await roteadorDaChave(chaveProvedor(p), decodeURIComponent(m[2]));
+    guarda.registrar('integracao-sincronizar', { provedor: p.id, roteador: id });
+    const r = await lerAgora(id, p.id);
+    enviar(res, 200, { situacao: r.situacao });
   });
   rota('POST', '/api/integracao/ticket', async (req, res) => {
     exigirIntegracao(req);
